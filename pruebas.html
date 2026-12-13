@@ -428,7 +428,8 @@ function startLevel(i, mode = 0) {
   LEVEL = i === 'S' ? SURV : LV[i]; if (i === 'S') mode = 0;
   Z = LEVEL.z || 1; WW = W/Z; WH = H/Z;
   const hs = nearestPathPoint(LEVEL, WW/2, WH/2);
-  G = { idx:i, gold:LEVEL.gold + 30*rank('gold'), lives:[LEVEL.lives + 2*rank('lives'),10,1][mode], maxLives:[LEVEL.lives + 2*rank('lives'),10,1][mode], mode, wave:0, total:LEVEL.waves, timer:18, t:0,
+  G = { idx:i, gold:Math.max(LEVEL.gold, 100000) + 30*rank('gold'),   // version de pruebas: 100.000 de oro en todos los niveles
+        lives:[LEVEL.lives + 2*rank('lives'),10,1][mode], maxLives:[LEVEL.lives + 2*rank('lives'),10,1][mode], mode, wave:0, total:LEVEL.waves, timer:18, t:0,
         towers:[], enemies:[], units:[], projs:[], fx:[], texts:[], spawners:[], sched:[],
         spells:{reinf:0, rain:0, frost:0}, spellMax:{reinf:6, rain:40, frost:50}, armed:null, menu:null, heroSel:false, speed:SPEED, paused:false, state:'play',
         stats:{kills:0, leaks:0}, spawnN:0, tip:0, cards:[], heroCd:0, heroMax:22 };
