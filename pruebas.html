@@ -1844,40 +1844,63 @@ function drawHUD() {
     ctx.lineWidth = 2.4; icon(ic, b.x, b.y, 13, on ? '#3a2200' : '#fff');
   }
   gtxt('x'+g.speed, BTN.speed.x, BTN.speed.y+29, 12, g.speed > 1 ? '#ffd23f' : '#cfe0ff');
-  // hechizos
+  if (g.heroNews && g.heroNews.until > performance.now()) {   // aviso de habilidad nueva: cinta dorada dentro de la barra, a la derecha de la oleada
+    const hl = g.hero.lvl, left = g.heroNews.until-performance.now(), el = 6000-left, k = Math.min(1, el/350), ease = 1-(1-k)*(1-k), al = Math.min(1, left/500);
+    let fs = 12.5; ctx.font = `800 ${fs}px system-ui, sans-serif`; let tw = ctx.measureText(g.heroNews.s).width; while (tw > 214 && fs > 8) { fs -= .5; ctx.font = `800 ${fs}px system-ui, sans-serif`; tw = ctx.measureText(g.heroNews.s).width; }
+    const hd = '★ HÉROE NIVEL '+hl+' · NUEVA HABILIDAD'; ctx.font = '800 8.5px system-ui, sans-serif'; const w = Math.min(274, Math.max(tw, ctx.measureText(hd).width)+54), x = 588+(274-w)/2, y = 5-(1-ease)*44, pa = ctx.globalAlpha;
+    ctx.save(); ctx.beginPath(); ctx.rect(580, 0, 290, 44); ctx.clip(); ctx.globalAlpha = pa*al;
+    const cg = ctx.createLinearGradient(0, y, 0, y+34); cg.addColorStop(0, '#ffe27a'); cg.addColorStop(1, '#e08a0a'); ctx.fillStyle = cg; rr(x, y, w, 34, 17); ctx.fill();
+    const ig = ctx.createLinearGradient(0, y, 0, y+34); ig.addColorStop(0, '#2a1a5e'); ig.addColorStop(1, '#140c38'); ctx.fillStyle = ig; rr(x+2, y+2, w-4, 30, 15); ctx.fill();
+    { const sh = (el % 1800)/1800; ctx.save(); rr(x+2, y+2, w-4, 30, 15); ctx.clip(); const sg = ctx.createLinearGradient(x+w*sh*1.6-40, 0, x+w*sh*1.6, 0); sg.addColorStop(0, 'rgba(255,255,255,0)'); sg.addColorStop(.5, 'rgba(255,240,180,.22)'); sg.addColorStop(1, 'rgba(255,255,255,0)'); ctx.fillStyle = sg; ctx.fillRect(x, y, w, 34); ctx.restore(); }
+    const mg = ctx.createLinearGradient(0, y+3, 0, y+31); mg.addColorStop(0, '#ffe77a'); mg.addColorStop(1, '#f0a012'); ctx.fillStyle = mg; ctx.beginPath(); ctx.arc(x+18, y+17, 13, 0, 7); ctx.fill(); ctx.strokeStyle = '#7a4a00'; ctx.lineWidth = 1.2; ctx.stroke();
+    ctx.font = '900 '+(hl > 99 ? 10 : 13)+'px system-ui, sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillStyle = '#4a2600'; ctx.fillText(''+hl, x+18, y+17.5);
+    ctx.font = '800 8.5px system-ui, sans-serif'; ctx.textAlign = 'left'; ctx.fillStyle = '#ffd23f'; ctx.fillText(hd, x+37, y+10.5);
+    ctx.font = `800 ${fs}px system-ui, sans-serif`; ctx.fillStyle = '#fff'; ctx.fillText(g.heroNews.s, x+37, y+23.5);
+    ctx.restore(); ctx.globalAlpha = pa; }
+  // hechizos, heroe y oleada: botones tipo gema con aro dorado
+  const orb = (x, y, R, c1, c2, on) => {
+    ctx.fillStyle = 'rgba(0,0,20,.5)'; ctx.beginPath(); ctx.arc(x, y+3, R+2, 0, 7); ctx.fill();
+    const rg = ctx.createLinearGradient(0, y-R-3, 0, y+R+3); rg.addColorStop(0, on ? '#fffbe0' : '#ffe27a'); rg.addColorStop(.5, '#f8c23a'); rg.addColorStop(1, '#a86a08'); ctx.fillStyle = rg; ctx.beginPath(); ctx.arc(x, y, R+2, 0, 7); ctx.fill();
+    ctx.fillStyle = '#0a1238'; ctx.beginPath(); ctx.arc(x, y, R-1.5, 0, 7); ctx.fill();
+    const fg = ctx.createRadialGradient(x, y-R*.45, 2, x, y, R); fg.addColorStop(0, c1); fg.addColorStop(1, c2); ctx.fillStyle = fg; ctx.beginPath(); ctx.arc(x, y, R-3, 0, 7); ctx.fill(); };
+  const gloss = (x, y, R) => { ctx.save(); ctx.beginPath(); ctx.arc(x, y, R-3, 0, 7); ctx.clip(); ctx.fillStyle = 'rgba(255,255,255,.16)'; ctx.beginPath(); ctx.ellipse(x, y-R*.62, R*.9, R*.5, 0, 0, 7); ctx.fill(); ctx.restore(); };
+  const ready = (x, y, R) => { const p = .5+.5*Math.sin(g.t*4); ctx.strokeStyle = `rgba(255,226,122,${.25+.5*p})`; ctx.lineWidth = 2.5; ctx.beginPath(); ctx.arc(x, y, R+5+p*2, 0, 7); ctx.stroke(); };
+  const wait = (x, y, R, f, n) => { ctx.fillStyle = 'rgba(4,8,36,.78)'; ctx.beginPath(); ctx.moveTo(x, y); ctx.arc(x, y, R-3, -Math.PI/2, -Math.PI/2 + Math.PI*2*f, false); ctx.fill(); if (n != null) gtxt(''+n, x, y+.5, 19); };
+  const oicon = (ic, x, y, s) => { ctx.lineWidth = 5; icon(ic, x, y+1, s, 'rgba(6,12,50,.55)'); icon(ic, x, y, s, '#fff'); };
   for (const id in SPELLS) {
-    const s = SPELLS[id], cd = g.spells[id], on = g.armed === id;
-    ctx.fillStyle = on ? UI.acc : 'rgba(1,8,8,.88)'; ctx.beginPath(); ctx.arc(s.x, s.y, 30, 0, 7); ctx.fill();
-    ctx.strokeStyle = on ? UI.acc : UI.line; ctx.lineWidth = 1.5; ctx.stroke();
-    if (cd <= 0 && !on) { ctx.strokeStyle = `rgba(12,237,30,${.35+.3*Math.sin(g.t*4)})`; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.arc(s.x, s.y, 34, 0, 7); ctx.stroke(); }
-    ring(s.x, s.y, 30, {reinf:'#3b82f6', rain:'#ea580c', frost:'#06b6d4'}[id], {reinf:'shield', rain:'meteor', frost:'snow'}[id], 26, on);
-    if (cd > 0) { ctx.fillStyle = '#000b'; ctx.beginPath(); ctx.moveTo(s.x, s.y); ctx.arc(s.x, s.y, 30, -Math.PI/2, -Math.PI/2 + Math.PI*2*(cd/g.spellMax[id]), false); ctx.fill(); txt(Math.ceil(cd), s.x, s.y, 18); }
-    txt(s.name, s.x, s.y+42, 10, '#fff');
+    const s = SPELLS[id], cd = g.spells[id], on = g.armed === id, C = {reinf:['#6aa8ff','#1d46c4'], rain:['#ffa04d','#c22f0a'], frost:['#7deaff','#0b7fae']}[id];
+    if (cd <= 0 && !on) ready(s.x, s.y, 28);
+    orb(s.x, s.y, 28, on ? '#fff3b0' : C[0], on ? '#f0a012' : C[1], on); gloss(s.x, s.y, 28);
+    oicon({reinf:'shield', rain:'meteor', frost:'snow'}[id], s.x, s.y, 26);
+    if (cd > 0) wait(s.x, s.y, 28, cd/g.spellMax[id], Math.ceil(cd));
+    gtxt(s.name, s.x, s.y+42, 10.5, on ? '#ffe27a' : '#fff');
   }
   // héroe
   const h = g.hero, hb = BTN.hero;
-  ctx.fillStyle = g.heroSel ? UI.acc : 'rgba(1,8,8,.88)'; ctx.beginPath(); ctx.arc(hb.x, hb.y, 30, 0, 7); ctx.fill(); ctx.strokeStyle = g.heroSel ? UI.acc : UI.line; ctx.lineWidth = 1.5; ctx.stroke();
-  mini(hb.x, hb.y, 30, g.heroSel ? '#0CED1E' : h.fire ? '#ea580c' : '#ca8a04', () => { ctx.translate(hb.x, hb.y+7); ctx.scale(1.2, 1.2); drawHero({lvl:h.lvl, mv:false, walk:0}, !!h.fire, 0, 0); }, h.fire ? 'flame' : 'crown');
-  if (h.dead) { ctx.fillStyle = '#000b'; ctx.beginPath(); ctx.arc(hb.x, hb.y, 30, 0, 7); ctx.fill(); txt(Math.ceil(h.respT), hb.x, hb.y, 20); }
-  else { bar(hb.x-22, hb.y+21, 44, h.hp/h.maxhp, '#38bdf8'); bar(hb.x-22, hb.y+28, 44, h.fury > 0 ? h.fury/(h.furyMax || 8) : h.rage/100, h.fury > 0 ? '#ef4444' : '#f97316'); }
-  if (g.heroNews && g.heroNews.until > performance.now()) { ctx.fillStyle = 'rgba(1,8,8,.9)'; rr(W/2-260, 112, 520, 34, 10); ctx.fill(); ctx.strokeStyle = UI.acc2; ctx.lineWidth = 1; ctx.stroke(); txt('Héroe nivel '+h.lvl+' — '+g.heroNews.s, W/2, 129, 13, UI.acc, 'center', false); }
-  txt('Héroe Niv.'+h.lvl, hb.x, hb.y+42, 10, '#fff');
+  if (g.heroSel) ready(hb.x, hb.y, 28);
+  orb(hb.x, hb.y, 28, h.fire ? '#ff9b5a' : '#5d8dff', h.fire ? '#7a1c08' : '#14246b', g.heroSel);
+  { ctx.save(); ctx.beginPath(); ctx.arc(hb.x, hb.y, 25, 0, 7); ctx.clip(); try { ctx.translate(hb.x, hb.y+7); ctx.scale(1.2, 1.2); drawHero({lvl:h.lvl, mv:false, walk:0}, !!h.fire, 0, 0); } catch (e) {} ctx.restore(); }
+  if (h.dead) wait(hb.x, hb.y, 28, 1, Math.ceil(h.respT));
+  else { const hbar = (yy, fr, col) => { ctx.fillStyle = '#060c32'; rr(hb.x-23, yy-1, 46, 6, 3); ctx.fill(); ctx.fillStyle = col; rr(hb.x-22, yy, Math.max(2, 44*clamp(fr, 0, 1)), 4, 2); ctx.fill(); };
+    hbar(hb.y+19, h.hp/h.maxhp, '#4ade80'); hbar(hb.y+25, h.fury > 0 ? h.fury/(h.furyMax || 8) : h.rage/100, h.fury > 0 ? '#ef4444' : '#f97316'); }
+  gtxt('Héroe Niv.'+h.lvl, hb.x, hb.y+42, 10.5, '#ffe27a');
   { const sb = BTN.skill, rdy = !h.dead && g.heroCd <= 0;
-    ctx.fillStyle = 'rgba(1,8,8,.88)'; ctx.beginPath(); ctx.arc(sb.x, sb.y, 30, 0, 7); ctx.fill(); ctx.strokeStyle = UI.line; ctx.lineWidth = 1.5; ctx.stroke();
-    if (rdy) { ctx.strokeStyle = `rgba(12,237,30,${.35+.3*Math.sin(g.t*4)})`; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.arc(sb.x, sb.y, 34, 0, 7); ctx.stroke(); }
-    ring(sb.x, sb.y, 30, h.fire ? '#ef4444' : '#eab308', h.fire ? 'sun' : 'burst', 26);
-    if (!rdy) { ctx.fillStyle = '#000b'; ctx.beginPath(); ctx.moveTo(sb.x, sb.y); ctx.arc(sb.x, sb.y, 30, -Math.PI/2, -Math.PI/2 + Math.PI*2*(g.heroCd > 0 ? g.heroCd/g.heroMax : 1), false); ctx.fill(); if (g.heroCd > 0) txt(Math.ceil(g.heroCd), sb.x, sb.y, 18); }
-    txt(h.fire ? 'Llamarada' : 'Golpe heroico', sb.x, sb.y+42, 10, '#fff'); }
+    if (rdy) ready(sb.x, sb.y, 28);
+    orb(sb.x, sb.y, 28, h.fire ? '#ff7a5a' : '#ffd95a', h.fire ? '#b0160a' : '#c47a06'); gloss(sb.x, sb.y, 28);
+    oicon(h.fire ? 'sun' : 'burst', sb.x, sb.y, 26);
+    if (!rdy) wait(sb.x, sb.y, 28, g.heroCd > 0 ? g.heroCd/g.heroMax : 1, g.heroCd > 0 ? Math.ceil(g.heroCd) : null);
+    gtxt(h.fire ? 'Llamarada' : 'Golpe heroico', sb.x, sb.y+42, 10.5); }
   // llamar oleada
   if (g.wave < g.total) {
-    const c = CALL; ctx.fillStyle = 'rgba(1,8,8,.9)'; rr(c.x, c.y, c.w, c.h, 10); ctx.fill(); ctx.strokeStyle = UI.acc; ctx.lineWidth = 1.5; ctx.stroke();
-    if (g.wave > 0) { ctx.fillStyle = UI.acc; rr(c.x+6, c.y+c.h-10, (c.w-12)*clamp(g.timer/26,0,1), 4, 2); ctx.fill(); }
-    txt('Llamar oleada '+(g.wave+1)+'  ▸', c.x+c.w/2, c.y+(g.wave > 0 ? 19 : 26), 15, UI.acc, 'center', false);
-    { const gs = waveGroups(g.idx, g.wave+1, g.total), pw = gs.length*40+12, px = W-20-pw, py = c.y-50;
-      ctx.fillStyle = 'rgba(1,8,8,.8)'; rr(px, py, pw, 44, 10); ctx.fill(); ctx.strokeStyle = UI.line; ctx.lineWidth = 1; ctx.stroke();
-      gs.forEach((q, i) => { const cx = px+6+i*40+20; drawMini(q.t, cx, py+15, Math.min(1, 10/ET[q.t].r)); txt('×'+q.n, cx, py+35, 11, '#fff'); });
-      txt('Próxima oleada', px+pw/2, py-9, 10, '#fff'); }
-    if (g.wave > 0) txt('+'+Math.ceil(g.timer/2)+' de oro si adelantas · '+Math.ceil(g.timer)+' s', c.x+c.w/2, c.y+36, 10, UI.mut, 'center', false);
+    const c = CALL; gbtn(c, 2, 14);
+    { const ax = c.x+c.w-24, ay = c.y+(g.wave > 0 ? 17 : c.h/2); ctx.fillStyle = 'rgba(6,40,10,.9)'; ctx.beginPath(); ctx.moveTo(ax-6, ay-8); ctx.lineTo(ax+9, ay); ctx.lineTo(ax-6, ay+8); ctx.closePath(); ctx.fill(); ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.moveTo(ax-4, ay-5); ctx.lineTo(ax+6, ay); ctx.lineTo(ax-4, ay+5); ctx.closePath(); ctx.fill(); }
+    gtxt('Llamar oleada '+(g.wave+1), c.x+c.w/2-8, c.y+(g.wave > 0 ? 17 : c.h/2+.5), 16);
+    if (g.wave > 0) { ctx.fillStyle = 'rgba(6,40,10,.55)'; rr(c.x+8, c.y+c.h-10, c.w-16, 5, 2.5); ctx.fill(); ctx.fillStyle = '#ffe27a'; rr(c.x+8, c.y+c.h-10, Math.max(3, (c.w-16)*clamp(g.timer/26,0,1)), 5, 2.5); ctx.fill();
+      ctx.font = '700 10px system-ui, sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillStyle = '#f0ffe8'; ctx.fillText('+'+Math.ceil(g.timer/2)+' de oro si adelantas · '+Math.ceil(g.timer)+' s', c.x+c.w/2, c.y+33); }
+    { const gs = waveGroups(g.idx, g.wave+1, g.total), pw = Math.max(96, gs.length*40+12), px = W-20-pw, py = c.y-52, x0 = px+(pw-gs.length*40)/2;
+      ctx.fillStyle = 'rgba(0,0,20,.45)'; rr(px, py-21, pw, 69, 11); ctx.fill(); const pg = ctx.createLinearGradient(0, py-24, 0, py+45); pg.addColorStop(0, 'rgba(34,56,143,.94)'); pg.addColorStop(1, 'rgba(10,18,56,.94)'); ctx.fillStyle = pg; rr(px, py-24, pw, 69, 11); ctx.fill(); ctx.strokeStyle = '#5b86f5'; ctx.lineWidth = 1.6; ctx.stroke();
+      gs.forEach((q, i) => { const cx = x0+i*40+20; drawMini(q.t, cx, py+17, Math.min(1, 10/ET[q.t].r)); gtxt('×'+q.n, cx, py+36, 11); });
+      gtxt('Próxima oleada', px+pw/2, py-14, 10, '#ffe27a'); }
   }
 }
 function overlay(a=.7) { ctx.fillStyle = `rgba(0,0,0,${a})`; ctx.fillRect(0,0,W,H); }
