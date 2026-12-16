@@ -994,7 +994,7 @@ function updUnit(u, dt) {
 }
 
 function update(dt) {
-  const g = G; g.t += dt; g.shake = Math.max(0, (g.shake || 0) - dt*5);
+  const g = G; if (g.inf) g.gold = 999999999; g.t += dt; g.shake = Math.max(0, (g.shake || 0) - dt*5);
   for (const k in g.spells) g.spells[k] = Math.max(0, g.spells[k]-dt); g.heroCd = Math.max(0, g.heroCd-dt);
   for (let i = g.sched.length-1; i >= 0; i--) { g.sched[i].t -= dt; if (g.sched[i].t <= 0) { const f = g.sched[i].fn; g.sched.splice(i,1); f(); } }
   // oleadas
@@ -1240,6 +1240,7 @@ function onTap(x, y) {
   if (screen === 'shop') return shopTap(x, y);
   if (screen === 'guide') return guideTap(x, y);
   const g = G;
+  if (g.idx === 'S' && g.state === 'play' && y < 46 && x > 100 && x < 235) return goldCode();   // 5 toques seguidos en el oro piden la clave
   if (g.state !== 'play') return endTap(x, y);
   if (g.tut != null) { g.tut++; beep(600,.05,'triangle'); if (g.tut >= TUT.length) { g.tut = null; store.set('kr_tut', 1); } return; }
   if (g.paused) return pauseTap(x, y);
@@ -1949,7 +1950,7 @@ function drawHUD() {
     const gl = ctx.createLinearGradient(0, 0, W, 0); gl.addColorStop(0, 'rgba(248,194,58,.15)'); gl.addColorStop(.5, '#f8c23a'); gl.addColorStop(1, 'rgba(248,194,58,.15)'); ctx.fillStyle = gl; ctx.fillRect(0, 44.5, W, 1.5);
     ctx.fillStyle = 'rgba(0,0,20,.35)'; ctx.fillRect(0, 46, W, 3); }
   const chip = (x, w) => { ctx.fillStyle = 'rgba(0,0,20,.45)'; rr(x, 8, w, 32, 16); ctx.fill(); const cg = ctx.createLinearGradient(0, 6, 0, 38); cg.addColorStop(0, '#0b1445'); cg.addColorStop(1, '#1a2c7a'); ctx.fillStyle = cg; rr(x, 6, w, 32, 16); ctx.fill(); ctx.strokeStyle = '#5b86f5'; ctx.lineWidth = 1.6; ctx.stroke(); };
-  const gs = String(g.gold).replace(/\B(?=(\d{3})+$)/g, '.'); ctx.font = '800 17px system-ui, sans-serif'; const gw = Math.max(96, ctx.measureText(gs).width+52);
+  const gs = g.inf ? '∞' : String(g.gold).replace(/\B(?=(\d{3})+$)/g, '.'); ctx.font = '800 17px system-ui, sans-serif'; const gw = Math.max(96, ctx.measureText(gs).width+52);
   chip(12, 84); chip(104, gw);
   { ctx.save(); ctx.translate(30, 22); ctx.fillStyle = 'rgba(6,12,50,.9)'; ctx.beginPath(); ctx.arc(0, 0, 13, 0, 7); ctx.fill(); const hg = ctx.createLinearGradient(0, -9, 0, 10); hg.addColorStop(0, '#ff7a7a'); hg.addColorStop(1, '#d81f3c'); ctx.fillStyle = hg;
     ctx.beginPath(); ctx.moveTo(0, 8); ctx.bezierCurveTo(-11, 0, -9, -8, -4, -8); ctx.bezierCurveTo(-1.5, -8, 0, -6, 0, -4.5); ctx.bezierCurveTo(0, -6, 1.5, -8, 4, -8); ctx.bezierCurveTo(9, -8, 11, 0, 0, 8); ctx.fill(); ctx.fillStyle = 'rgba(255,255,255,.55)'; ctx.beginPath(); ctx.ellipse(-4, -4.5, 2, 1.3, -.6, 0, 7); ctx.fill(); ctx.restore(); }
@@ -2282,15 +2283,22 @@ function drawHeroes() {
 }
 // guardado: se guarda al empezar cada oleada; al continuar se repite esa oleada
 let RESUMING = false;
+// Clave secreta de Supervivencia: 5 toques seguidos sobre el oro y se escribe la clave. Da oro infinito en esa partida.
+const GC = {n:0, t:0};
+function goldCode() { const now = Date.now(); GC.n = now-GC.t < 1500 ? GC.n+1 : 1; GC.t = now; if (GC.n < 5) return; GC.n = 0;
+  let s = null; try { s = window.prompt('Clave secreta'); } catch (e) {} if (s == null) return;
+  let k = 5381; for (const c of s.trim().toLowerCase()) k = (k*33 ^ c.charCodeAt(0)) >>> 0;
+  if (k !== 1737245314) { toast('Clave incorrecta'); return; }
+  G.inf = !G.inf; if (!G.inf) G.gold = SURV.gold; toast(G.inf ? 'Oro infinito activado' : 'Oro infinito desactivado'); saveGame(); }
 function saveGame() { if (!G || G.state !== 'play') return; const h = G.hero;
-  store.set('kr_save', {idx:G.idx, mode:G.mode, wave:G.wave, gold:G.gold, lives:G.lives, kills:G.stats.kills, gw:G.gemW || 0, hero:HERO, h:{lvl:h.lvl, xp:h.xp, maxhp:h.maxhp, dmg:h.dmg, rate:h.rate},
+  store.set('kr_save', {idx:G.idx, mode:G.mode, wave:G.wave, gold:G.gold, lives:G.lives, kills:G.stats.kills, gw:G.gemW || 0, inf:G.inf ? 1 : 0, hero:HERO, h:{lvl:h.lvl, xp:h.xp, maxhp:h.maxhp, dmg:h.dmg, rate:h.rate},
     tw:G.towers.map(t => ({s:LEVEL.spots.indexOf(t.sp), type:t.type, lv:t.lv, spec:t.spec || null, elite:+t.elite || 0, inv:t.invested}))}); }
 function resumeGame() { const sv = store.get('kr_save', null); if (!sv) return;
   try {
     HERO = sv.hero ? 1 : 0; RESUMING = true; startLevel(sv.idx, sv.mode); RESUMING = false; G.gold = 1e12;
     for (const w of sv.tw) { const sp = LEVEL.spots[w.s]; if (!sp || !TS[w.type]) continue; build(sp, w.type); const t = towerAt(sp); if (!t) continue;
       let n = 0; while (t.lv < Math.min(2, w.lv) && n++ < 4) upgrade(t); if (w.lv >= 3 && w.spec) specialize(t, w.spec); for (let k = 0; k < w.elite; k++) elite(t); t.invested = w.inv; t.born = -9; }
-    G.fx = []; G.texts = []; G.menu = null; G.gold = sv.gold; G.lives = sv.lives; G.wave = sv.wave; G.stats.kills = sv.kills || 0; G.gemW = sv.gw || 0; G.timer = 10; G.tut = null;
+    G.fx = []; G.texts = []; G.menu = null; G.gold = sv.gold; G.lives = sv.lives; G.wave = sv.wave; G.stats.kills = sv.kills || 0; G.gemW = sv.gw || 0; G.inf = sv.idx === 'S' && !!sv.inf; G.timer = 10; G.tut = null;
     const h = G.hero; Object.assign(h, sv.h); h.hp = h.maxhp; saveGame();
   } catch (e) { RESUMING = false; store.set('kr_save', null); screen = 'menu'; }
 }
