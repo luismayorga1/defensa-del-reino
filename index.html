@@ -9,10 +9,16 @@
 html,body{margin:0;height:100%;background:#0b0e12;overflow:hidden;touch-action:none;user-select:none;-webkit-user-select:none}
 body{display:flex;align-items:center;justify-content:center}
 canvas{display:block;border-radius:6px;touch-action:none;background:#000}
+#rot{display:none;position:fixed;inset:0;z-index:9;background:#0a1238;color:#fff;font:800 22px system-ui,sans-serif;align-items:center;justify-content:center;flex-direction:column;gap:18px;text-align:center}
+#rot b{font-size:64px;display:block;animation:rotk 1.6s ease-in-out infinite}
+#rot small{font:600 14px system-ui,sans-serif;color:#b9cdfa}
+@keyframes rotk{0%,20%{transform:rotate(0)}60%,100%{transform:rotate(-90deg)}}
+@media (orientation:portrait) and (pointer:coarse){#rot{display:flex}}
 </style>
 </head>
 <body>
 <canvas id="cv"></canvas>
+<div id="rot"><b>📱</b>Gira el teléfono<small>Defensa del Reino se juega en horizontal</small></div>
 <script>
 "use strict";
 // =====================================================================
@@ -26,6 +32,13 @@ const DPR = Math.min(2, window.devicePixelRatio || 1);
 cv.width = W*DPR; cv.height = H*DPR;
 function fit() { const s = Math.min(innerWidth/W, innerHeight/H); cv.style.width = W*s+'px'; cv.style.height = H*s+'px'; }
 addEventListener('resize', fit); fit();
+// al primer toque en un celular: pantalla completa y bloqueo en horizontal (si el navegador lo permite)
+let FSDONE = false;
+function goFull() { if (FSDONE) return; FSDONE = true; try { if (!matchMedia('(pointer:coarse)').matches) return; const el = document.documentElement, rq = el.requestFullscreen || el.webkitRequestFullscreen; if (!rq) return;
+  const lock = () => { try { const o = window.screen.orientation; if (o && o.lock) { const q = o.lock('landscape'); if (q && q.catch) q.catch(() => {}); } } catch (e) {} };
+  const pr = rq.call(el, {navigationUI:'hide'}); if (pr && pr.then) pr.then(lock, () => {}); else lock(); } catch (e) {} }
+document.addEventListener('pointerdown', goFull, true);
+const vib = p => { try { if (navigator.vibrate) navigator.vibrate(p); } catch (e) {} };
 
 const dist = (ax,ay,bx,by) => Math.hypot(ax-bx, ay-by);
 const clamp = (v,a,b) => Math.max(a, Math.min(b, v));
@@ -45,8 +58,21 @@ function beep(f=440, d=.08, type='square', v=.035) {
 }
 
 // ---------- Música: melodía medieval generada por código (calma / batalla) o tono 528 Hz ----------
-const MUS = {names:['Melodía','528 Hz','Sin música','Épica','Calma','Asedio'], i:0, node:null, timer:null, freqs:[]};
+const MUS = {names:['Melodía','528 Hz','Sin música','Épica','Calma','Asedio','Banda sonora'], i:0, sel:0, node:null, timer:null, freqs:[]};
+// Banda sonora: archivos musica/menu.mp3 y musica/batalla.mp3. Si falta alguno, suena la musica generada por codigo (Calma).
+const BSND = {a:{}, cur:null, fail:false};
+const bsWant = () => screen === 'play' ? 'batalla' : 'menu';
+function bsStop() { for (const n in BSND.a) try { BSND.a[n].pause(); } catch (e) {} BSND.cur = null; }
+function bsPlay() {
+  if (BSND.fail) return; const w = bsWant();
+  for (const n of ['menu', 'batalla']) { let a = BSND.a[n];
+    if (!a) { a = BSND.a[n] = new Audio(); a.loop = true; a.volume = .55; a.preload = 'auto';
+      a.addEventListener('error', () => { if (BSND.fail) return; BSND.fail = true; bsStop(); if (MUS.i === 6) { MUS.i = 4; musicStart(); } }); a.src = 'musica/'+n+'.mp3'; }
+    if (n === w) { if (a.paused) { try { const pr = a.play(); if (pr && pr.catch) pr.catch(() => {}); } catch (e) {} } } else try { a.pause(); } catch (e) {} }
+  BSND.cur = w; }
+const musName = () => MUS.sel === 6 ? 'Banda sonora' : MUS.names[MUS.i];
 function musicStop() {
+  bsStop();
   const m = MUS.node; MUS.node = null; clearInterval(MUS.timer); MUS.freqs = [];
   if (!m || !AC) return;
   try { const t = AC.currentTime; m.master.gain.cancelScheduledValues(t); m.master.gain.setValueAtTime(m.master.gain.value, t); m.master.gain.linearRampToValueAtTime(0, t+1);
@@ -178,7 +204,7 @@ function siegeSched() {
   }
 }
 function musicAuto(surv) {   // Supervivencia tiene su propio tema; al salir vuelve el que estaba
-  if (surv && MUS.i !== 2 && MUS.i !== 5) { MUS.prev = MUS.i; MUS.i = 5; }
+  if (surv && MUS.i !== 2 && MUS.i !== 5 && MUS.i !== 6) { MUS.prev = MUS.i; MUS.i = 5; }
   else if (!surv && MUS.prev != null) { MUS.i = MUS.prev; MUS.prev = null; }
   else return;
   musicStop(); setTimeout(musicStart, 50);
@@ -208,6 +234,7 @@ function musicStart() {
   try {
     AC = AC || new (window.AudioContext || window.webkitAudioContext)();
     if (AC.state === 'suspended') AC.resume();
+    if (MUS.i === 6) { bsPlay(); return; }
     if (MUS.node || MUS.i === 2) return;
     const master = AC.createGain(); master.gain.value = 0; master.gain.linearRampToValueAtTime(.8, AC.currentTime+2);
     const dly = AC.createDelay(1); dly.delayTime.value = .36; const fb = AC.createGain(); fb.gain.value = .32;
@@ -222,8 +249,8 @@ function musicStart() {
     });
   } catch (e) {}
 }
-function musicNext() { MUS.i = (MUS.i+1) % 6; MUS.prev = null; store.set('kr_music3', MUS.i); musicStop(); setTimeout(musicStart, 50); }
-document.addEventListener('visibilitychange', () => { try { if (AC) document.hidden ? AC.suspend() : AC.resume(); } catch (e) {} });
+function musicNext() { MUS.sel = (MUS.sel+1) % 7; MUS.i = MUS.sel === 6 && BSND.fail ? 4 : MUS.sel; MUS.prev = null; store.set('kr_music4', MUS.sel); musicStop(); setTimeout(musicStart, 50); }
+document.addEventListener('visibilitychange', () => { try { if (AC) document.hidden ? AC.suspend() : AC.resume(); if (document.hidden) bsStop(); else if (MUS.i === 6 && FSDONE) bsPlay(); } catch (e) {} });
 
 // ---------- Niveles ----------
 function autoSpots(paths, n = 14, w = 960, h = 540) {
@@ -289,7 +316,14 @@ function pathPos(p, d) {
   for (const s of p.segs) if (d <= s.s+s.l) { const t = (d-s.s)/s.l; return [s.a[0]+(s.b[0]-s.a[0])*t, s.a[1]+(s.b[1]-s.a[1])*t]; }
   const e = p.pts[p.pts.length-1]; return [e[0], e[1]];
 }
+function pathPosR(p, d) {   // igual que pathPos, pero dobla las esquinas en curva
+  for (let i = 0; i < p.segs.length-1; i++) { const s = p.segs[i], c = s.s+s.l, r = Math.min(20, s.l/2, p.segs[i+1].l/2);
+    if (d > c-r && d < c+r) { const A = pathPos(p, c-r), B = s.b, C = pathPos(p, c+r), t = (d-(c-r))/(2*r), u = 1-t; return [u*u*A[0]+2*u*t*B[0]+t*t*C[0], u*u*A[1]+2*u*t*B[1]+t*t*C[1]]; } }
+  return pathPos(p, d); }
 LV.forEach(l => l.P = l.paths.map(mkPath)); SURV.P = SURV.paths.map(mkPath);
+for (const l of [...LV, SURV]) l.PF = l.paths.map(p => mkPath([p[0], p[p.length-1]]));   // los voladores cruzan en linea recta de la entrada a la salida
+[320, 340, 360, 400, 430, 450, 470, 500, 520, 540, 560, 600].forEach((g, i) => { LV[i].gold = g; if (i < 3) LV[i].lives = 25; });   // oro inicial por nivel; los 3 primeros niveles dan 25 vidas
+SURV.gold = 700;
 function nearestPathPoint(L, x, y) {
   let best = null, bd = 1e9;
   for (const p of L.P) for (let d = 0; d <= p.len; d += 8) { const q = pathPos(p, d), dd = dist(x,y,q[0],q[1]); if (dd < bd) { bd = dd; best = q; } }
@@ -360,7 +394,9 @@ const EINFO = {
   colossus:['Coloso de piedra', 'Jefe final con armadura enorme. Usa magos, veneno y ácido, y bloquéalo.']
 };
 let SURVK = 1.02;   // en Supervivencia la vida enemiga crece ademas un 2 % compuesto por oleada
-const DIFF = {l:.14, w:.05, n:1, g:.14};   // dureza por nivel, por oleada, enemigos extra por nivel y oro extra por nivel
+const DIFF = {l:.14, w:.05, n:1, g:.14};
+const lvlHard = i => i <= 4 ? i*.10 : .40 + (i-4)*.16;   // +10 % de vida enemiga por nivel hasta el 5 y +16 % por nivel desde ahi
+const waveGap = () => G.idx === 'S' ? 26 : G.idx < 3 ? 32 : G.idx < 8 ? 26 : 22;   // segundos entre oleadas   // dureza por nivel, por oleada, enemigos extra por nivel y oro extra por nivel
 function waveGroups(L, w, total) {
   if (L === 'S') L = 4;
   const k = w + Math.round(L*DIFF.n), g = [{t:'goblin', n:Math.min(70, 4+k), gap:.9, t0:0}];
@@ -384,7 +420,8 @@ const store = {
   get(k, d) { try { const v = localStorage.getItem(k); return v ? JSON.parse(v) : d; } catch (e) { return d; } },
   set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} }
 };
-MUS.i = Math.min(5, store.get('kr_music3', 4) | 0);
+MUS.sel = store.get('kr_music4', null); if (MUS.sel == null) MUS.sel = store.get('kr_music3', null) === 2 ? 2 : 6;   // por defecto: Banda sonora (quien tenia «Sin musica» lo conserva)
+MUS.sel = Math.max(0, Math.min(6, MUS.sel | 0)); MUS.i = MUS.sel;
 let stars = LV.map((_, i) => (store.get('kr_stars', []) || [])[i] || 0);
 // Árbol de mejoras permanentes: 1 punto = 1 estrella ganada (mejor resultado de cada nivel)
 const TREE = [
@@ -751,6 +788,60 @@ function killEnemy(e) {
 // Habilidades que el héroe aprende al subir de nivel
 const FORMS = [{lv:20, n:'Campeón del Reino', c:'250,204,21', hair:'#facc15', hs:'#a16207', s:1}, {lv:50, n:'Guardián de Hierro', c:'45,212,191', hair:'#2dd4bf', hs:'#0f766e', s:1.15}, {lv:77, n:'Heraldo del Alba', c:'167,139,250', hair:'#a78bfa', hs:'#5b21b6', s:1.3}, {lv:133, n:'Leyenda Eterna', c:'248,250,252', hair:'#f8fafc', hs:'#64748b', s:1.45}];
 let HERO = store.get('kr_hero', 0) ? 1 : 0;   // 0 = caballero, 1 = piromante
+// ---------- Gemas (segunda moneda), tienda, apariencias y desafio semanal ----------
+let GEMS = Math.max(0, store.get('kr_gems', 0) | 0);
+let OWN = store.get('kr_own', null) || {}; OWN.skins = OWN.skins || {};
+if (HERO === 1 && !OWN.pyro) { OWN.pyro = 1; store.set('kr_own', OWN); }   // quien ya usaba al Piromante lo conserva
+const saveOwn = () => store.set('kr_own', OWN);
+function addGems(n) { GEMS = Math.max(0, GEMS + n); store.set('kr_gems', GEMS); }
+const hasPyro = () => !!OWN.pyro || stars[7] > 0;   // 250 gemas, o gratis al ganar el nivel 8
+const SKINS = {gold:{n:'Oro real', p:150, c:'#f5b301', k:.9}, ice:{n:'Hielo eterno', p:150, c:'#5cc8ff', k:.85}, shadow:{n:'Sombra', p:200, c:'#6d3fd0', k:.9, dark:'#77708f'}};
+const SHOPP = [{id:'gemas_100', n:'100 gemas', usd:'USD 0,99', d:['Un puñado de gemas']}, {id:'gemas_550', n:'550 gemas', usd:'USD 4,99', d:['El mejor precio por gema']}, {id:'pack_inicio', n:'Pack de inicio', usd:'USD 2,99', d:['300 gemas + Piromante', '+ apariencia Oro real', 'Una sola vez']}];
+const TWS = {};
+function skinImg(k, id) {   // sprite de torre teñido con la apariencia (se calcula una vez)
+  const im = TWI[k]; if (!im || !id || !SKINS[id]) return im; const key = id+'|'+k; if (TWS[key]) return TWS[key];
+  try { const s = SKINS[id], c = document.createElement('canvas'); c.width = im.naturalWidth; c.height = im.naturalHeight; const x = c.getContext('2d');
+    x.drawImage(im, 0, 0); x.globalCompositeOperation = 'color'; x.globalAlpha = s.k; x.fillStyle = s.c; x.fillRect(0, 0, c.width, c.height);
+    if (s.dark) { x.globalCompositeOperation = 'multiply'; x.globalAlpha = 1; x.fillStyle = s.dark; x.fillRect(0, 0, c.width, c.height); }
+    x.globalCompositeOperation = 'destination-in'; x.globalAlpha = 1; x.drawImage(im, 0, 0); return TWS[key] = c; } catch (e) { return im; } }
+let TOAST = null; const toast = s => { TOAST = {s, until:performance.now()+2600}; };
+function drawToast() { if (!TOAST || TOAST.until < performance.now()) return; ctx.font = '800 14px system-ui, sans-serif'; const w = Math.min(760, ctx.measureText(TOAST.s).width+48); gbtn({x:W/2-w/2, y:446, w, h:36}, 1, 12); gtxt(TOAST.s, W/2, 464.5, 14, '#ffe27a'); }
+window.KRGrant = function (id) {   // la app de Google Play la llama cuando la compra queda confirmada
+  if (id === 'gemas_100') addGems(100); else if (id === 'gemas_550') addGems(550);
+  else if (id === 'pack_inicio') { if (OWN.starter) return false; OWN.starter = 1; OWN.pyro = 1; OWN.skins.gold = 1; saveOwn(); addGems(300); }
+  else return false;
+  toast('¡Compra recibida! Gracias'); try { beep(880,.12,'triangle'); } catch (e) {} return true; };
+function shopBuy(id) { if (id === 'pack_inicio' && OWN.starter) { toast('Ya tienes el pack de inicio'); return; }
+  if (window.KRBilling && typeof window.KRBilling.buy === 'function') { try { window.KRBilling.buy(id); } catch (e) { toast('No se pudo abrir la compra'); } }
+  else toast('Las compras con dinero se activan en la app de Google Play'); }
+const weekId = () => Math.floor((Date.now()/864e5 - new Date().getTimezoneOffset()/1440 + 3)/7);   // cambia cada lunes (hora local)
+const weekLevel = () => { let n = 0; while (n < LV.length && unlocked(n, 0)) n++; return weekId() % Math.max(1, n); };   // entre los niveles que el jugador ya abrio
+const weekDone = () => store.get('kr_week', -1) === weekId();
+const shopCard = (r, k) => ({x:48+k*296, y:r ? 262 : 78, w:272, h:r ? 168 : 170});
+function shopTap(x, y) {
+  if (x > 30 && x < 230 && y > 480 && y < 524) { screen = 'menu'; beep(400,.06,'triangle'); return; }
+  SHOPP.forEach((p, k) => { if (inR(x, y, shopCard(0, k))) shopBuy(p.id); });
+  Object.keys(SKINS).forEach((id, k) => { if (!inR(x, y, shopCard(1, k))) return; const s = SKINS[id];
+    if (OWN.skins[id]) { OWN.skin = OWN.skin === id ? null : id; saveOwn(); beep(600,.08,'triangle'); }
+    else if (GEMS >= s.p) { addGems(-s.p); OWN.skins[id] = 1; OWN.skin = id; saveOwn(); toast('¡'+s.n+' desbloqueada!'); beep(880,.12,'triangle'); }
+    else { toast('Te faltan '+(s.p-GEMS)+' gemas para '+s.n); beep(200,.1,'sawtooth',.04); } });
+}
+function drawShop() {
+  menuBg(); gtxt('TIENDA', W/2, 38, 30); gbtn({x:W-218, y:18, w:170, h:38}, 1, 12); gtxt('💎 '+GEMS, W-133, 37.5, 17, '#ffe27a');
+  SHOPP.forEach((p, k) => { const c = shopCard(0, k), cx = c.x+c.w/2, own = p.id === 'pack_inicio' && OWN.starter;
+    gbtn(c, 0, 14); gtxt(p.id === 'pack_inicio' ? '🎁' : k ? '💎💎💎' : '💎', cx, c.y+34, 30); gtxt(p.n, cx, c.y+70, 19, '#ffe27a');
+    ctx.font = '600 12px system-ui, sans-serif'; ctx.textAlign = 'center'; ctx.fillStyle = '#cfe0ff'; p.d.forEach((l, i) => ctx.fillText(l, cx, c.y+92+i*15-(p.d.length > 1 ? 3 : -4)));
+    gbtn({x:cx-78, y:c.y+c.h-40, w:156, h:30}, own ? 0 : 2, 10); gtxt(own ? '✔ Comprado' : p.usd, cx, c.y+c.h-24.5, 14); });
+  Object.keys(SKINS).forEach((id, k) => { const s = SKINS[id], c = shopCard(1, k), have = !!OWN.skins[id], on = OWN.skin === id;
+    gbtn(c, on ? 1 : 0, 14);
+    ['archer1', 'mage1', 'cannon1'].forEach((tk, j) => { const im = skinImg(tk, id), d = TWD[tk]; if (!im || !d) return; const sc = .62; ctx.imageSmoothingQuality = 'high'; ctx.drawImage(im, c.x+52+j*84-d[2]*sc, c.y+92-d[1]*sc, d[0]*sc, d[1]*sc); });
+    gtxt(s.n, c.x+c.w/2, c.y+110, 17, '#ffe27a');
+    gbtn({x:c.x+c.w/2-78, y:c.y+c.h-40, w:156, h:30}, have ? (on ? 1 : 0) : (GEMS >= s.p ? 2 : 0), 10); gtxt(have ? (on ? '✔ En uso · quitar' : 'Usar') : '💎 '+s.p, c.x+c.w/2, c.y+c.h-24.5, 14); });
+  button(30, 480, 200, 44, '◀ Volver', '#374151');
+  ctx.font = '600 12px system-ui, sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillStyle = '#b9cdfa';
+  ctx.fillText('Gemas: 3 por ganar un nivel · 5 por estrella nueva · 15 por modo nuevo · 1 cada 5 oleadas en Supervivencia', W/2+110, 494);
+  ctx.fillText(weekDone() ? 'Desafío semanal completado. Vuelve el lunes por otro.' : 'Desafío semanal: gana «'+LV[weekLevel()].name+'» (nivel '+(weekLevel()+1)+') y recibe 60 gemas', W/2+110, 512);
+}
 const HEROES = [{n:'Caballero', ico:'🤴'}, {n:'Piromante', ico:'🔥'}];
 const heroForm = l => { let f = null; for (const q of FORMS) if (l >= q.lv) f = q; return f; };
 const heroNeed = l => l < 20 ? Math.round(22*l*(l+1.8)) : Math.round(9592 + 113*(l-20)*(l-20) + 1277*(l-20));   // experiencia total acumulada
@@ -830,11 +921,13 @@ function explodeAt(x, y, rad, dmg, kind, col) {
 function callWave() {
   if (G.wave >= G.total || G.state !== 'play') return;
   if (G.wave > 0 && G.timer > 0) { const b = Math.ceil(G.timer/2); G.gold += b; G.texts.push({x:(W-100)/Z, y:(H-90)/Z, s:'+'+b+' 🪙 por adelantar', life:1.6, col:'#fde68a'}); }
+  if (G.idx === 'S' && G.wave > 0 && G.wave % 5 === 0 && G.wave > (G.gemW || 0)) { G.gemW = G.wave; addGems(1); G.texts.push({x:WW/2, y:WH/2-40, s:'+1 💎 por resistir '+G.wave+' oleadas', life:2, col:'#a5f3fc'}); }
   saveGame();
   G.wave++;
-  const gs = waveGroups(G.idx, G.wave, G.total), hs = (G.idx === 'S' ? (1 + G.wave*.07)*Math.pow(SURVK, G.wave) : 1 + G.idx*DIFF.l + G.wave*DIFF.w) * (G.mode ? 1.35 : 1);
+  { const b = 10 + 2*G.wave; G.gold += b; G.texts.push({x:(W-100)/Z, y:(H-112)/Z, s:'+'+b+' de oro · oleada '+G.wave, life:1.6, col:'#fde68a'}); }
+  const gs = waveGroups(G.idx, G.wave, G.total), hs = (G.idx === 'S' ? (1 + G.wave*.07)*Math.pow(SURVK, G.wave) : 1 + lvlHard(G.idx) + G.wave*DIFF.w) * (G.mode ? 1.35 : 1);
   for (const g of gs) G.spawners.push({...g, left:g.n, tmr:g.t0, hs});
-  G.timer = G.wave < G.total ? 26 : 0;
+  G.timer = G.wave < G.total ? waveGap() : 0;
   warHorn();
 }
 function showCard(type) {
@@ -842,8 +935,9 @@ function showCard(type) {
 }
 function spawnEnemy(type, hs) {
   if (!SEEN[type]) { SEEN[type] = 1; store.set('kr_seen', SEEN); showCard(type); }
-  const d = ET[type], pi = G.spawnN++ % LEVEL.P.length, p = LEVEL.P[pi], pos = pathPos(p, 0);
-  G.enemies.push({type, ...d, gold:Math.round(d.gold*(1 + .08*rank('loot'))*(G.idx === 'S' ? 1.3 : 1 + G.idx*DIFF.g)), hp:d.hp*hs, maxhp:d.hp*hs, d:0, path:p, x:pos[0], y:pos[1], blocker:null, cd:.5, flash:0, dead:false, face:1, walk:0, atk:0, ph:Math.random()*6});
+  const d = ET[type], pi = G.spawnN++ % LEVEL.P.length, p = (d.fly ? LEVEL.PF : LEVEL.P)[pi], pos = pathPos(p, 0);
+  if (type === 'dragon' || type === 'colossus') vib([90, 70, 90]);
+  G.enemies.push({type, ...d, spd:d.fly ? d.spd*.6 : d.spd, gold:Math.round(d.gold*(1 + .08*rank('loot'))*(G.idx === 'S' ? 1.3 : 1 + G.idx*DIFF.g)*(G.idx < 3 ? 1.25 : 1)), hp:d.hp*hs, maxhp:d.hp*hs, d:0, path:p, x:pos[0], y:pos[1], blocker:null, cd:.5, flash:0, dead:false, face:1, walk:0, atk:0, ph:Math.random()*6});
 }
 
 function updUnit(u, dt) {
@@ -899,9 +993,9 @@ function update(dt) {
     if (e.blocker) {
       if (dist(e.x,e.y,e.blocker.x,e.blocker.y) <= e.r + 12) { e.cd -= dt; if (e.cd <= 0) { e.cd = 1; e.atk = .25; e.face = e.blocker.x >= e.x ? 1 : -1; e.blocker.hp -= e.dmg * (1 - (e.blocker.red || 0)); FX({k:'slash', x:e.blocker.x, y:e.blocker.y-3, t:.16, a:rnd(-.5,.5), face:e.face, col:'#fca5a5', r:10}); } }
     } else {
-      e.d += e.spd*(e.slow > 0 ? e.slowF : 1)*dt; const p = pathPos(e.path, e.d); if (Math.abs(p[0]-e.x) > .02) e.face = p[0] > e.x ? 1 : -1; const w0 = Math.sin(e.walk+e.ph); e.walk += dt*e.spd*.12; if (w0*Math.sin(e.walk+e.ph) < 0 && !e.fly && (e.type === 'ogre' || Math.random() < .3)) FX({k:'smoke', x:e.x-e.face*e.r*.4, y:e.y+e.r*.8, vx:-e.face*10, vy:-7, t:.4, r:e.type === 'ogre' ? 6 : 3, col:'#d9cba6'}); e.x = p[0]; e.y = p[1];
+      e.d += e.spd*(e.slow > 0 ? e.slowF : 1)*dt; const p = pathPosR(e.path, e.d); if (Math.abs(p[0]-e.x) > .02) e.face = p[0] > e.x ? 1 : -1; const w0 = Math.sin(e.walk+e.ph); e.walk += dt*e.spd*.12; if (w0*Math.sin(e.walk+e.ph) < 0 && !e.fly && (e.type === 'ogre' || Math.random() < .3)) FX({k:'smoke', x:e.x-e.face*e.r*.4, y:e.y+e.r*.8, vx:-e.face*10, vy:-7, t:.4, r:e.type === 'ogre' ? 6 : 3, col:'#d9cba6'}); e.x = p[0]; e.y = p[1];
       if (e.d >= e.path.len) {
-        e.dead = true; g.lives -= e.leak; g.stats.leaks += e.leak;
+        e.dead = true; g.lives -= e.leak; g.stats.leaks += e.leak; vib(e.leak >= 6 ? 260 : 45);
         g.texts.push({x:WW-60, y:e.y, s:'-'+e.leak+' ❤', life:1.2, col:'#fca5a5'}); beep(120,.25,'sawtooth',.06);
         if (g.lives <= 0) { g.lives = 0; endGame(false); }
       }
@@ -969,13 +1063,13 @@ function update(dt) {
       else if (t.type === 'poison') {
         const d0 = dist(t.x,t.y,tgt.x,tgt.y), tf = Math.max(.35, d0/360);
         let tx = tgt.x, ty = tgt.y;
-        if (!tgt.blocker) { const p = pathPos(tgt.path, Math.min(tgt.path.len, tgt.d + tgt.spd*(tgt.slow > 0 ? tgt.slowF : 1)*tf)); tx = p[0]; ty = p[1]; }
+        if (!tgt.blocker) { const p = pathPosR(tgt.path, Math.min(tgt.path.len, tgt.d + tgt.spd*(tgt.slow > 0 ? tgt.slowF : 1)*tf)); tx = p[0]; ty = p[1]; }
         g.projs.push({k:'shell', sx:t.x, sy:t.y-40, x:t.x, y:t.y-40, tx, ty, t:0, tf, dmg:st.dmg, rad:st.splash, poison:{T:st.poisT, corr:st.corr || 0}}); beep(520,.06,'sine',.03);
       }
       else {
         const d0 = dist(t.x,t.y,tgt.x,tgt.y), tf = Math.max(.4, d0/330);
         let tx = tgt.x, ty = tgt.y;
-        if (!tgt.blocker) { const p = pathPos(tgt.path, Math.min(tgt.path.len, tgt.d + tgt.spd*tf)); tx = p[0]; ty = p[1]; }
+        if (!tgt.blocker) { const p = pathPosR(tgt.path, Math.min(tgt.path.len, tgt.d + tgt.spd*tf)); tx = p[0]; ty = p[1]; }
         g.projs.push({k:'shell', sx:t.x, sy:t.y, x:t.x, y:t.y, tx, ty, t:0, tf, dmg:st.dmg, rad:st.splash}); beep(110,.15,'sawtooth',.05);
       }
     }
@@ -1015,6 +1109,10 @@ function endGame(win) {
     const f = G.lives / G.maxLives; G.earned = f >= .85 ? 3 : f >= .5 ? 2 : 1; G.gain = 0;
     if (G.mode === 0) { if (G.earned > stars[G.idx]) { G.gain = G.earned - stars[G.idx]; stars[G.idx] = G.earned; store.set('kr_stars', stars); } }
     else { const k = G.mode === 1 ? 'h' : 'i'; if (!modes[k][G.idx]) { modes[k][G.idx] = true; G.gain = 1; store.set('kr_modes', modes); } }
+    { let gm = 3; if (G.mode === 0) gm += 5*G.gain; else if (G.gain) gm += 15;   // gemas: 3 por ganar, 5 por estrella nueva, 15 por modo nuevo
+      if (G.idx === weekLevel() && !weekDone()) { store.set('kr_week', weekId()); gm += 60; G.weekly = true; }
+      G.gems = gm; addGems(gm); }
+    if (G.idx === 7 && !OWN.pyro) { OWN.pyro = 1; saveOwn(); G.pyroNew = true; }   // el Piromante sale gratis al ganar el nivel 8
     beep(523,.2,'triangle'); setTimeout(() => beep(659,.2,'triangle'), 180); setTimeout(() => beep(784,.35,'triangle'), 360);
   } else {
     if (G.idx === 'S') { const best = store.get('kr_surv', 0); G.survBest = Math.max(best, G.wave); G.newRecord = G.wave > best; if (G.newRecord) store.set('kr_surv', G.wave); }
@@ -1106,7 +1204,7 @@ function menuTap(x, y) {
 
 // ---------- Entrada ----------
 const BTN = {
-  pause: {x:W-30, y:26, r:17}, speed:{x:W-72, y:26, r:17},
+  pause: {x:W-30, y:23, r:20}, speed:{x:W-78, y:23, r:20},
   hero:  {x:280, y:H-52, r:30}, skill: {x:356, y:H-52, r:30}
 };
 const CALL = {x:W-196, y:H-70, w:176, h:52};
@@ -1115,12 +1213,15 @@ function onTap(x, y) {
   if (screen === 'tree') return treeTap(x, y);
   if (screen === 'heroes') return heroesTap(x, y);
   if (screen === 'ach') return achTap(x, y);
+  if (screen === 'shop') return shopTap(x, y);
+  if (screen === 'guide') return guideTap(x, y);
   const g = G;
   if (g.state !== 'play') return endTap(x, y);
   if (g.tut != null) { g.tut++; beep(600,.05,'triangle'); if (g.tut >= TUT.length) { g.tut = null; store.set('kr_tut', 1); } return; }
   if (g.paused) return pauseTap(x, y);
-  if (dist(x,y,BTN.pause.x,BTN.pause.y) < 24) { g.paused = true; return; }
-  if (dist(x,y,BTN.speed.x,BTN.speed.y) < 24) { cycleSpeed(); return; }
+  { const dp = dist(x,y,BTN.pause.x,BTN.pause.y), ds = dist(x,y,BTN.speed.x,BTN.speed.y);   // radio de toque 31; si caen los dos, gana el mas cercano
+    if (dp < 31 && dp <= ds) { g.paused = true; return; }
+    if (ds < 31) { cycleSpeed(); return; } }
   for (const id in SPELLS) if (dist(x,y,SPELLS[id].x,SPELLS[id].y) < 34) { if (g.spells[id] <= 0) { g.armed = g.armed === id ? null : id; g.menu = null; g.heroSel = false; } return; }
   if (dist(x,y,BTN.hero.x,BTN.hero.y) < 36) { if (!g.hero.dead) { g.heroSel = !g.heroSel; g.menu = null; g.armed = null; } return; }
   if (dist(x,y,BTN.skill.x,BTN.skill.y) < 34) { heroSkill(); return; }
@@ -1142,7 +1243,7 @@ function onTap(x, y) {
 }
 const lvRect = i => ({x: 44 + (i%4)*221, y: 132 + Math.floor((i%8)/4)*169, w:209, h:162});
 let LVPAGE = 0;
-const contRect = {x:24, y:474, w:292, h:52}, pageRect = {x:336, y:479, w:230, h:44}, dayRect = {x:586, y:478, w:170, h:46}, achRect = {x:768, y:478, w:170, h:46};
+const contRect = {x:20, y:474, w:236, h:52}, pageRect = {x:266, y:479, w:190, h:44}, shopRect = {x:466, y:478, w:150, h:46}, dayRect = {x:626, y:478, w:164, h:46}, achRect = {x:800, y:478, w:140, h:46};
 const musRect = {x:44, y:14, w:150, h:38}, upRect = {x:744, y:14, w:172, h:38};
 const inR = (x, y, r) => x > r.x && x < r.x+r.w && y > r.y && y < r.y+r.h;
 const survRect = {x:738, y:70, w:178, h:44};
@@ -1152,10 +1253,12 @@ function menuScreenTap(x, y) {
   MODES.forEach((m, k) => { const r = modeRect(k); if (x > r.x && x < r.x+r.w && y > r.y && y < r.y+r.h) { MODE = k; beep(500,.06,'triangle'); } });
   if (inR(x, y, upRect)) { screen = 'tree'; beep(600,.08,'triangle'); return; }
   if (inR(x, y, musRect)) { musicNext(); return; }
+  if (inR(x, y, helpRect)) { GPAGE = 0; screen = 'guide'; beep(600,.08,'triangle'); return; }
   if (inR(x, y, heroRect)) { screen = 'heroes'; beep(600,.08,'triangle'); return; }
   if (inR(x, y, contRect) && store.get('kr_save', null)) { beep(600,.1,'triangle'); resumeGame(); return; }
   if (inR(x, y, pageRect)) { const pages = Math.ceil(LV.length/8); LVPAGE = (LVPAGE + (x < pageRect.x+pageRect.w/2 ? pages-1 : 1)) % pages; beep(500,.06,'triangle'); return; }
   if (inR(x, y, dayRect)) { claimDaily(); return; }
+  if (inR(x, y, shopRect)) { screen = 'shop'; beep(600,.08,'triangle'); return; }
   if (inR(x, y, achRect)) { screen = 'ach'; beep(600,.08,'triangle'); return; }
   if (x > survRect.x && x < survRect.x+survRect.w && y > survRect.y && y < survRect.y+survRect.h) { beep(600,.1,'triangle'); startLevel('S', 0); return; }
   LV.forEach((l, i) => {
@@ -1165,10 +1268,9 @@ function menuScreenTap(x, y) {
   });
 }
 const PBTN = [{id:'resume', y:200, t:'▶ Continuar'}, {id:'retry', y:262, t:'↻ Reiniciar'}, {id:'menu', y:324, t:'☰ Menú'}, {id:'music', y:386, t:''}];
-function testGold() { if (G && G.state === 'play') { G.gold += 1000000; G.texts.push({x:WW/2, y:WH/2, s:'+1.000.000 🪙 (prueba)', life:1.6, col:'#fde68a'}); beep(880,.1,'triangle'); } }
 function pauseTap(x, y) {
   for (const b of PBTN) if (x > W/2-120 && x < W/2+120 && y > b.y-26 && y < b.y+26) {
-    if (b.id === 'resume') G.paused = false; else if (b.id === 'retry') startLevel(G.idx, G.mode); else if (b.id === 'music') musicNext(); else if (b.id === 'gold') testGold(); else screen = 'menu';
+    if (b.id === 'resume') G.paused = false; else if (b.id === 'retry') startLevel(G.idx, G.mode); else if (b.id === 'music') musicNext(); else screen = 'menu';
   }
 }
 function endTap(x, y) {
@@ -1193,7 +1295,6 @@ addEventListener('keydown', e => {
   musicStart();
   if (e.key === 'm' || e.key === 'M') { musicNext(); return; }
   if (screen !== 'play' || !G) return;
-  if (e.key === 'g' || e.key === 'G') { testGold(); return; }
   if (e.code === 'Space') { e.preventDefault(); callWave(); }
   else if (e.key === 'p' || e.key === 'P') G.paused = !G.paused;
   else if (e.key === 'v' || e.key === 'V') cycleSpeed();
@@ -1228,7 +1329,7 @@ const TWI = {};
 for (const k in TWD) { const im = new Image(); im.onload = () => { TWI[k] = im; }; im.src = TWD[k][3]; }
 function drawTSpr(t, x, y) {   // devuelve false si esa torre no tiene imagen (o aun no carga) y se usa el dibujo por codigo
   let k = t.type + (t.spec === 'a' ? 2 : t.spec === 'b' ? 3 : t.lv >= 1 ? 1 : 0), one = false; if (!TWD[k]) { k = t.type + 0; one = true; }   // torres con una sola imagen: la misma para todos los niveles
-  const im = TWI[k]; if (!im) return false;
+  const im = OWN.skin ? skinImg(k, OWN.skin) : TWI[k]; if (!im) return false;
   const d = TWD[k], kk = t.kick > 0 ? Math.min(1, t.kick/.18) : 0;
   ctx.save(); ctx.translate(x, y+25); const fz = .78*(t.type === 'cannon' || t.type === 'barracks' ? Math.min(1, 62/d[0]) : 1); ctx.scale(fz*(1 + kk*.05), fz*(1 - kk*.06));   // canones y cuartel: se limitan al ancho de las demas torres ctx.imageSmoothingQuality = 'high';
   ctx.drawImage(im, -d[2], -d[1]+3.8, d[0], d[1]); ctx.restore(); return one ? 2 : true;
@@ -1639,10 +1740,12 @@ function drawUnit(u) {
 
 function draw() {
   ctx.setTransform(DPR,0,0,DPR,0,0);
-  if (screen === 'menu') return drawMenuScreen();
+  if (screen === 'menu') { drawMenuScreen(); return drawToast(); }
   if (screen === 'tree') return drawTree();
-  if (screen === 'heroes') return drawHeroes();
+  if (screen === 'heroes') { drawHeroes(); return drawToast(); }
   if (screen === 'ach') return drawAch();
+  if (screen === 'shop') { drawShop(); return drawToast(); }
+  if (screen === 'guide') return drawGuide();
   const g = G;
   ctx.save();   // sin temblor de pantalla: la vista queda firme
   if (!BG._img && BGI[LEVEL.name]) BG = buildBG(LEVEL);
@@ -1841,13 +1944,13 @@ function drawHUD() {
     const on = b === BTN.speed && g.speed > 1;
     ctx.fillStyle = 'rgba(0,0,20,.45)'; ctx.beginPath(); ctx.arc(b.x, b.y+2, b.r, 0, 7); ctx.fill();
     const rg = ctx.createLinearGradient(0, b.y-b.r, 0, b.y+b.r); rg.addColorStop(0, on ? '#ffd65a' : '#3d6ef0'); rg.addColorStop(1, on ? '#e08a0a' : '#162f9a'); ctx.fillStyle = rg; ctx.beginPath(); ctx.arc(b.x, b.y, b.r, 0, 7); ctx.fill(); ctx.strokeStyle = on ? '#fff3c0' : '#f8c23a'; ctx.lineWidth = 1.8; ctx.stroke();
-    ctx.lineWidth = 2.4; icon(ic, b.x, b.y, 13, on ? '#3a2200' : '#fff');
+    ctx.lineWidth = 2.6; icon(ic, b.x, b.y, 15, on ? '#3a2200' : '#fff');
   }
-  gtxt('x'+g.speed, BTN.speed.x, BTN.speed.y+29, 12, g.speed > 1 ? '#ffd23f' : '#cfe0ff');
+  gtxt('x'+g.speed, BTN.speed.x, BTN.speed.y+32, 12, g.speed > 1 ? '#ffd23f' : '#cfe0ff');
   if (g.heroNews && g.heroNews.until > performance.now()) {   // aviso de habilidad nueva: cinta dorada dentro de la barra, a la derecha de la oleada
     const hl = g.hero.lvl, left = g.heroNews.until-performance.now(), el = 6000-left, k = Math.min(1, el/350), ease = 1-(1-k)*(1-k), al = Math.min(1, left/500);
     let fs = 12.5; ctx.font = `800 ${fs}px system-ui, sans-serif`; let tw = ctx.measureText(g.heroNews.s).width; while (tw > 214 && fs > 8) { fs -= .5; ctx.font = `800 ${fs}px system-ui, sans-serif`; tw = ctx.measureText(g.heroNews.s).width; }
-    const hd = '★ HÉROE NIVEL '+hl+' · NUEVA HABILIDAD'; ctx.font = '800 8.5px system-ui, sans-serif'; const w = Math.min(274, Math.max(tw, ctx.measureText(hd).width)+54), x = 588+(274-w)/2, y = 5-(1-ease)*44, pa = ctx.globalAlpha;
+    const hd = '★ HÉROE NIVEL '+hl+' · NUEVA HABILIDAD'; ctx.font = '800 8.5px system-ui, sans-serif'; const w = Math.min(274, Math.max(tw, ctx.measureText(hd).width)+54), x = 584+(270-w)/2, y = 5-(1-ease)*44, pa = ctx.globalAlpha;
     ctx.save(); ctx.beginPath(); ctx.rect(580, 0, 290, 44); ctx.clip(); ctx.globalAlpha = pa*al;
     const cg = ctx.createLinearGradient(0, y, 0, y+34); cg.addColorStop(0, '#ffe27a'); cg.addColorStop(1, '#e08a0a'); ctx.fillStyle = cg; rr(x, y, w, 34, 17); ctx.fill();
     const ig = ctx.createLinearGradient(0, y, 0, y+34); ig.addColorStop(0, '#2a1a5e'); ig.addColorStop(1, '#140c38'); ctx.fillStyle = ig; rr(x+2, y+2, w-4, 30, 15); ctx.fill();
@@ -1895,7 +1998,7 @@ function drawHUD() {
     const c = CALL; gbtn(c, 2, 14);
     { const ax = c.x+c.w-24, ay = c.y+(g.wave > 0 ? 17 : c.h/2); ctx.fillStyle = 'rgba(6,40,10,.9)'; ctx.beginPath(); ctx.moveTo(ax-6, ay-8); ctx.lineTo(ax+9, ay); ctx.lineTo(ax-6, ay+8); ctx.closePath(); ctx.fill(); ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.moveTo(ax-4, ay-5); ctx.lineTo(ax+6, ay); ctx.lineTo(ax-4, ay+5); ctx.closePath(); ctx.fill(); }
     gtxt('Llamar oleada '+(g.wave+1), c.x+c.w/2-8, c.y+(g.wave > 0 ? 17 : c.h/2+.5), 16);
-    if (g.wave > 0) { ctx.fillStyle = 'rgba(6,40,10,.55)'; rr(c.x+8, c.y+c.h-10, c.w-16, 5, 2.5); ctx.fill(); ctx.fillStyle = '#ffe27a'; rr(c.x+8, c.y+c.h-10, Math.max(3, (c.w-16)*clamp(g.timer/26,0,1)), 5, 2.5); ctx.fill();
+    if (g.wave > 0) { ctx.fillStyle = 'rgba(6,40,10,.55)'; rr(c.x+8, c.y+c.h-10, c.w-16, 5, 2.5); ctx.fill(); ctx.fillStyle = '#ffe27a'; rr(c.x+8, c.y+c.h-10, Math.max(3, (c.w-16)*clamp(g.timer/waveGap(),0,1)), 5, 2.5); ctx.fill();
       ctx.font = '700 10px system-ui, sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillStyle = '#f0ffe8'; ctx.fillText('+'+Math.ceil(g.timer/2)+' de oro si adelantas · '+Math.ceil(g.timer)+' s', c.x+c.w/2, c.y+33); }
     { const gs = waveGroups(g.idx, g.wave+1, g.total), pw = Math.max(96, gs.length*40+12), px = W-20-pw, py = c.y-52, x0 = px+(pw-gs.length*40)/2;
       ctx.fillStyle = 'rgba(0,0,20,.45)'; rr(px, py-21, pw, 69, 11); ctx.fill(); const pg = ctx.createLinearGradient(0, py-24, 0, py+45); pg.addColorStop(0, 'rgba(34,56,143,.94)'); pg.addColorStop(1, 'rgba(10,18,56,.94)'); ctx.fillStyle = pg; rr(px, py-24, pw, 69, 11); ctx.fill(); ctx.strokeStyle = '#5b86f5'; ctx.lineWidth = 1.6; ctx.stroke();
@@ -1952,13 +2055,13 @@ const TICON = {archer:'bow', barracks:'swords', mage:'spark', cannon:'bomb', tes
 const SICON = {archer:{a:'target', b:'bow'}, barracks:{a:'shield', b:'swords'}, mage:{a:'swirl', b:'gem'}, cannon:{a:'burst', b:'bomb'}, tesla:{a:'bolt', b:'snow'}, poison:{a:'drop', b:'flask'}, ice:{a:'snow', b:'gem'}};
 const TRICON = {archer:'bow', barracks:'shield', mage:'spark', cannon:'bomb', hero:'crown', spells:'meteor', gold:'coin', tesla:'bolt', range:'target', speed:'fast', loot:'gem', lives:'heart', poison:'flask'};
 const MICON = ['swords', 'flame', 'chain'];
-function drawPause() { overlay(.65); txt('PAUSA', W/2, 130, 48); PBTN.forEach(b => button(W/2-120, b.y-26, 240, 52, b.id === 'music' ? 'Música: ' + MUS.names[MUS.i] : b.t, b.id === 'resume' ? '#16a34a' : b.id === 'gold' ? '#7c3aed' : '#374151')); }
+function drawPause() { overlay(.65); txt('PAUSA', W/2, 130, 48); PBTN.forEach(b => button(W/2-120, b.y-26, 240, 52, b.id === 'music' ? 'Música: ' + musName() : b.t, b.id === 'resume' ? '#16a34a' : '#374151')); }
 function drawEnd() {
   const g = G; overlay(.72);
   txt(g.state === 'win' ? '¡Victoria!' : g.idx === 'S' ? 'Fin de la supervivencia' : 'Derrota', W/2, 120, g.idx === 'S' && g.state !== 'win' ? 46 : 60, g.state === 'win' ? '#fde68a' : '#fca5a5');
   if (g.state === 'win') { if (g.mode === 0) for (let i = 0; i < 3; i++) txt('★', W/2+(i-1)*84, 215, 76, i < g.earned ? '#facc15' : '#4b5563'); else txt('🏆 ¡Modo '+MODES[g.mode].name+' superado!', W/2, 215, 42, '#fde68a'); }
   txt(g.state === 'win' ? `Vidas restantes: ${g.lives}/${g.maxLives}` : (g.idx === 'S' ? `Resististe hasta la oleada ${g.wave}` + (g.newRecord ? ' · ¡NUEVO RÉCORD! 🏆' : ` · Récord: ${g.survBest}`) : `Cayeron las defensas en la oleada ${g.wave}`), W/2, 290, 20, '#e5e7eb');
-  txt(`Enemigos derrotados: ${g.stats.kills}`, W/2, 322, 16, '#9ca3af');
+  txt(`Enemigos derrotados: ${g.stats.kills}` + (g.gems ? `  ·  +${g.gems} 💎` + (g.weekly ? ' (con el desafío semanal)' : '') : '') + (g.pyroNew ? '  ·  ¡Piromante desbloqueado!' : ''), W/2, 322, 16, g.gems ? '#a5f3fc' : '#9ca3af');
   if (g.state === 'win' && (g.gain > 0 || points() > 0)) txt((g.gain > 0 ? `¡+${g.gain} punto(s) de mejora! ` : '') + `🌳 Tienes ${points()} para gastar en el menú`, W/2, 346, 16, '#86efac');
   for (const b of endButtons()) button(b.x, b.y, b.w, b.h, b.t, b.id === 'next' ? '#16a34a' : '#374151');
 }
@@ -2007,14 +2110,15 @@ function drawMenuScreen() {
     ctx.textAlign = 'left'; ctx.textBaseline = 'middle'; ctx.lineJoin = 'round'; ctx.strokeStyle = '#081040'; ctx.lineWidth = 8; ctx.strokeText(a+b, x0, ty+2); ctx.lineWidth = 6; ctx.strokeText(a+b, x0, ty);
     ctx.fillStyle = '#fff'; ctx.fillText(a, x0, ty); const g = ctx.createLinearGradient(0, ty-16, 0, ty+16); g.addColorStop(0, '#ffe45c'); g.addColorStop(1, '#f59a0c'); ctx.fillStyle = g; ctx.fillText(b, x0+wa, ty);
     gshield(x0-36, ty-3, 22); icon('tower', x0-36, ty+1, 22, '#fff'); icon('crown', x0-36, ty-19, 12, '#ffd23f'); }
-  gbtn(musRect, 0, 10); glabel(musRect, MUS.names[MUS.i], 14, 'note');
+  gbtn(musRect, 0, 10); glabel(musRect, musName(), MUS.sel === 6 ? 12.5 : 14, 'note');
+  gbtn(helpRect, store.get('kr_tut', 0) ? 0 : 1, 10); gtxt('? Guía', helpRect.x+helpRect.w/2, helpRect.y+helpRect.h/2+.5, 13, '#ffe27a');
   { const pt = points(); gbtn(upRect, pt > 0 ? 1 : 0, 10); glabel(upRect, `Mejoras · ${pt}`, 14, 'star', '#ffd23f'); }
   { gbtn(heroRect, 0, 10); const s = SPR[HERO ? 'h1' : 'h0'], r = heroRect;
     if (s) { const h = 62, w = h*s.im.naturalWidth/s.im.naturalHeight; ctx.save(); ctx.beginPath(); ctx.rect(r.x-30, r.y-40, 110, r.h+38); ctx.clip(); ctx.imageSmoothingQuality = 'high'; ctx.drawImage(s.im, r.x+22-w/2, r.y+r.h+12-h, w, h); ctx.restore(); }
     gtxt(HEROES[HERO].n, r.x+r.w/2+18, r.y+r.h/2+.5, 15); ctx.fillStyle = '#ffc928'; ctx.beginPath(); ctx.moveTo(r.x+r.w-24, r.y+r.h/2-3); ctx.lineTo(r.x+r.w-12, r.y+r.h/2-3); ctx.lineTo(r.x+r.w-18, r.y+r.h/2+4); ctx.closePath(); ctx.fill(); }
   MODES.forEach((m, k) => { const r = modeRect(k); gbtn(r, MODE === k ? 1 : 0, 11); glabel(r, m.name, 17, MICON[k], k === 1 ? '#ff8a2a' : '#fff'); });
   { const rec = store.get('kr_surv', 0); gbtn(survRect, 0, 11); glabel(survRect, 'Supervivencia'+(rec ? ' · '+rec : ''), 14, 'inf'); }
-  ctx.font = '600 10.5px system-ui, sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillStyle = '#b9cdfa'; ctx.fillText(MODES[MODE].desc, W/2, 124);
+  ctx.font = '600 10.5px system-ui, sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillStyle = '#b9cdfa'; ctx.fillText(MODES[MODE].desc + (weekDone() ? '' : '   ·   Desafío semanal: nivel '+(weekLevel()+1)+' (60 💎)'), W/2, 124);
   LV.forEach((l, i) => {
     if (Math.floor(i/8) !== LVPAGE) return;
     const R = lvRect(i), x = R.x, y = R.y, ok = unlocked(i, MODE), tw = R.w-10, th = 104;
@@ -2024,6 +2128,7 @@ function drawMenuScreen() {
     ctx.save(); rr(x+5, y+5, tw, th, 9); ctx.clip(); ctx.imageSmoothingQuality = 'high'; ctx.drawImage(buildMini(l), x+5, y+5-(tw*9/16-th)/2, tw, tw*9/16); if (!ok) { ctx.fillStyle = 'rgba(6,12,50,.55)'; ctx.fillRect(x+5, y+5, tw, th); } ctx.restore();
     ctx.strokeStyle = 'rgba(6,12,50,.7)'; ctx.lineWidth = 1.5; rr(x+5, y+5, tw, th, 9); ctx.stroke();
     gshield(x+17, y+15, 13); gtxt(String(i+1), x+17, y+16, 17);
+    if (i === weekLevel() && !weekDone()) { gbtn({x:x+R.w-99, y:y+86, w:92, h:19}, 1, 8); gtxt('Semanal · 60 💎', x+R.w-53, y+96, 9.5, '#ffe27a'); }
     if (modes.h[i]) { ctx.lineWidth = 2; icon('flame', x+R.w-20, y+20, 15, '#ff8a2a'); } if (modes.i[i]) { ctx.lineWidth = 2; icon('chain', x+R.w-40, y+20, 15, '#fff'); }
     gtxt(l.name, x+R.w/2, y+123, 14.5);
     ctx.font = '700 11px system-ui, sans-serif'; ctx.textAlign = 'center'; ctx.fillStyle = '#9fc0ff'; ctx.fillText(l.waves+' oleadas', x+R.w/2, y+138);
@@ -2034,11 +2139,12 @@ function drawMenuScreen() {
   });
   { const sv = store.get('kr_save', null), db = dailyBonus(), r = contRect;
     if (sv) { gbtn(r, 2, 14); ctx.fillStyle = 'rgba(6,40,10,.9)'; ctx.beginPath(); ctx.moveTo(r.x+26, r.y+11); ctx.lineTo(r.x+53, r.y+r.h/2); ctx.lineTo(r.x+26, r.y+r.h-11); ctx.closePath(); ctx.fill(); ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.moveTo(r.x+29, r.y+15); ctx.lineTo(r.x+49, r.y+r.h/2); ctx.lineTo(r.x+29, r.y+r.h-15); ctx.closePath(); ctx.fill();
-      gtxt('Continuar', r.x+r.w/2+22, r.y+18, 21); gtxt((sv.idx === 'S' ? 'Supervivencia' : 'Nivel '+(sv.idx+1))+' · Oleada '+(sv.wave+1), r.x+r.w/2+22, r.y+38, 12); }
-    else { gbtn(r, 0, 14); gtxt('Toca un nivel para jugar', r.x+r.w/2, r.y+r.h/2+.5, 15); }
-    gbtn(pageRect, 0, 12); gtxt('Mundo '+(LVPAGE+1)+' de '+Math.ceil(LV.length/8), pageRect.x+pageRect.w/2, pageRect.y+pageRect.h/2+.5, 17); TAUP(pageRect.x+26, pageRect.y+pageRect.h/2, 9, -1); TAUP(pageRect.x+pageRect.w-26, pageRect.y+pageRect.h/2, 9, 1);
-    gbtn(dayRect, db ? 0 : 1, 12); glabel(dayRect, db ? 'Hoy: +'+db+' de oro' : 'Premio diario', 13.5, 'gift', '#ff6b6b');
-    gbtn(achRect, 0, 12); glabel(achRect, 'Logros '+achCount()+'/'+ACH.length, 14, 'trophy', '#ffd23f'); }
+      gtxt('Continuar', r.x+r.w/2+22, r.y+18, 20); gtxt((sv.idx === 'S' ? 'Supervivencia' : 'Nivel '+(sv.idx+1))+' · Oleada '+(sv.wave+1), r.x+r.w/2+22, r.y+38, 11.5); }
+    else { gbtn(r, 0, 14); gtxt('Toca un nivel para jugar', r.x+r.w/2, r.y+r.h/2+.5, 14); }
+    gbtn(pageRect, 0, 12); gtxt('Mundo '+(LVPAGE+1)+' de '+Math.ceil(LV.length/8), pageRect.x+pageRect.w/2, pageRect.y+pageRect.h/2+.5, 15); TAUP(pageRect.x+20, pageRect.y+pageRect.h/2, 8, -1); TAUP(pageRect.x+pageRect.w-20, pageRect.y+pageRect.h/2, 8, 1);
+    gbtn(shopRect, 1, 12); gtxt('💎 Tienda · '+GEMS, shopRect.x+shopRect.w/2, shopRect.y+shopRect.h/2+.5, 13.5, '#ffe27a');
+    gbtn(dayRect, 0, 12); glabel(dayRect, db ? 'Hoy: +'+db+' de oro' : 'Premio diario', 12.5, 'gift', '#ff6b6b');
+    gbtn(achRect, 0, 12); glabel(achRect, 'Logros '+achCount()+'/'+ACH.length, 12.5, 'trophy', '#ffd23f'); }
 }
 const miniCache = new Map();
 function buildMini(l) {
@@ -2134,7 +2240,10 @@ const HDESC = [['Pelea cuerpo a cuerpo y bloquea enemigos', 'Mucha vida', 'Flech
 const heroCard = k => ({x:130+k*370, y:96, w:330, h:340});
 function heroesTap(x, y) {
   if (x > 30 && x < 230 && y > 480 && y < 524) { screen = 'menu'; beep(400,.06,'triangle'); return; }
-  for (const k of [0, 1]) if (inR(x, y, heroCard(k))) { HERO = k; store.set('kr_hero', HERO); beep(k ? 300 : 700,.1,'triangle'); screen = 'menu'; }
+  for (const k of [0, 1]) if (inR(x, y, heroCard(k))) {
+    if (k === 1 && !hasPyro()) { if (GEMS < 250) { toast('Te faltan '+(250-GEMS)+' gemas. También sale gratis al ganar el nivel 8'); beep(200,.1,'sawtooth',.04); return; } addGems(-250); toast('¡Piromante desbloqueado!'); }
+    if (k === 1 && !OWN.pyro) { OWN.pyro = 1; saveOwn(); }
+    HERO = k; store.set('kr_hero', HERO); beep(k ? 300 : 700,.1,'triangle'); if (!TOAST || TOAST.until < performance.now()) screen = 'menu'; }
 }
 function drawHeroes() {
   menuBg(); txt('ELIGE TU HÉROE', W/2, 46, 30, '#fff', 'center', false);
@@ -2142,25 +2251,59 @@ function drawHeroes() {
     ctx.fillStyle = UI.panel; rr(c.x, c.y, c.w, c.h, 14); ctx.fill(); ctx.strokeStyle = sel ? UI.acc : UI.line; ctx.lineWidth = sel ? 2 : 1; ctx.stroke();
     circ(cx, c.y+62, 42, 'rgba(255,255,255,.06)'); ctx.save(); ctx.translate(cx, c.y+72); ctx.scale(2.3, 2.3); drawHero({lvl:1, mv:false, walk:0}, !!k, 0, 0); ctx.restore(); txt(HEROES[k].n, cx, c.y+128, 24, '#fff');
     HDESC[k].forEach((l, i) => txt('• '+l, c.x+26, c.y+166+i*26, 14, '#e5e7eb', 'left', false));
-    button(c.x+65, c.y+282, 200, 42, sel ? '✔ Elegido' : 'Elegir', sel ? '#16a34a' : '#374151'); }
+    const lock = k === 1 && !hasPyro(); button(c.x+65, c.y+282, 200, 42, sel ? '✔ Elegido' : lock ? '💎 250' : 'Elegir', sel ? '#16a34a' : lock && GEMS >= 250 ? '#2563eb' : '#374151');
+    if (lock) { ctx.font = '600 11px system-ui, sans-serif'; ctx.textAlign = 'center'; ctx.fillStyle = '#b9cdfa'; ctx.fillText('o gratis al ganar el nivel 8', cx, c.y+332); } }
   button(30, 480, 200, 44, '◀ Volver', '#374151');
   txt('Los dos suben de nivel y ganan rangos: Campeón (20), Guardián (50), Heraldo (77) y Leyenda (133)', W/2+110, 502, 12, '#94a3b8', 'center', false);
 }
 // guardado: se guarda al empezar cada oleada; al continuar se repite esa oleada
 let RESUMING = false;
 function saveGame() { if (!G || G.state !== 'play') return; const h = G.hero;
-  store.set('kr_save', {idx:G.idx, mode:G.mode, wave:G.wave, gold:G.gold, lives:G.lives, kills:G.stats.kills, hero:HERO, h:{lvl:h.lvl, xp:h.xp, maxhp:h.maxhp, dmg:h.dmg, rate:h.rate},
+  store.set('kr_save', {idx:G.idx, mode:G.mode, wave:G.wave, gold:G.gold, lives:G.lives, kills:G.stats.kills, gw:G.gemW || 0, hero:HERO, h:{lvl:h.lvl, xp:h.xp, maxhp:h.maxhp, dmg:h.dmg, rate:h.rate},
     tw:G.towers.map(t => ({s:LEVEL.spots.indexOf(t.sp), type:t.type, lv:t.lv, spec:t.spec || null, elite:+t.elite || 0, inv:t.invested}))}); }
 function resumeGame() { const sv = store.get('kr_save', null); if (!sv) return;
   try {
     HERO = sv.hero ? 1 : 0; RESUMING = true; startLevel(sv.idx, sv.mode); RESUMING = false; G.gold = 1e12;
     for (const w of sv.tw) { const sp = LEVEL.spots[w.s]; if (!sp || !TS[w.type]) continue; build(sp, w.type); const t = towerAt(sp); if (!t) continue;
       let n = 0; while (t.lv < Math.min(2, w.lv) && n++ < 4) upgrade(t); if (w.lv >= 3 && w.spec) specialize(t, w.spec); for (let k = 0; k < w.elite; k++) elite(t); t.invested = w.inv; t.born = -9; }
-    G.fx = []; G.texts = []; G.menu = null; G.gold = sv.gold; G.lives = sv.lives; G.wave = sv.wave; G.stats.kills = sv.kills || 0; G.timer = 10; G.tut = null;
+    G.fx = []; G.texts = []; G.menu = null; G.gold = sv.gold; G.lives = sv.lives; G.wave = sv.wave; G.stats.kills = sv.kills || 0; G.gemW = sv.gw || 0; G.timer = 10; G.tut = null;
     const h = G.hero; Object.assign(h, sv.h); h.hp = h.maxhp; saveGame();
   } catch (e) { RESUMING = false; store.set('kr_save', null); screen = 'menu'; }
 }
 document.addEventListener('visibilitychange', () => { if (document.hidden && G && screen === 'play' && G.state === 'play') G.paused = true; });   // pausa sola al salir de la app
+// ---------- Guia «Como jugar»: paginas ilustradas, se abre desde el menu ----------
+let GPAGE = 0;
+const helpRect = {x:200, y:14, w:58, h:38}, gNav = {x:380, y:480, w:200, h:44}, gTut = {x:W-290, y:480, w:260, h:44};
+const GUIDE = [
+  {t:'Tu misión', l:[['tower', 'Defiende el castillo', 'Los enemigos salen del portal morado y caminan por el sendero hasta tu castillo.'], ['heart', 'Cuida tus vidas', 'Cada enemigo que llega al castillo te quita vidas. Si llegan a 0, pierdes el nivel.'], ['coin', 'Gasta tu oro', 'Toca una parcela de piedra para construir una torre. Ganas oro al derrotar enemigos y al empezar cada oleada.'], ['fast', 'Llama a la oleada', 'Toca «Llamar oleada» cuando estés listo. Si la adelantas, ganas oro extra.']]},
+  {t:'Torres', k:'towers'},
+  {t:'Mejorar y vender', l:[['star', 'Sube de nivel', 'Toca una torre y toca la flecha de mejora. Cada torre tiene 3 niveles; el botón MÁX la sube todo lo que alcance tu oro.'], ['gem', 'Especialízala', 'Después del nivel 3 eliges una de dos especializaciones, que cambian cómo pelea la torre. Luego puedes reforzarla con mejoras de élite.'], ['shield', 'Cuartel', 'Sus soldados bloquean a los enemigos en el sendero. Toca el cuartel y luego un punto cercano del mapa para moverlos (verás la bandera).'], ['coin', 'Vender', 'Si te equivocas, vende la torre: recuperas el 60 % de lo que gastaste en ella. Hay que tocar «vender» dos veces para confirmar.']]},
+  {t:'Enemigos', k:'enemies'},
+  {t:'Héroe y hechizos', l:[['crown', 'Tu héroe', 'Tócalo (o toca su botón) y luego toca el mapa para moverlo. Pelea solo, sube de nivel y revive si cae.'], ['burst', 'Habilidad del héroe', 'El botón de la derecha lanza su golpe especial. Se recarga solo.'], ['shield', 'Refuerzos', 'Toca el hechizo y luego el sendero: aparecen soldados que frenan a los enemigos. Se recarga muy rápido.'], ['meteor', 'Lluvia de fuego y Ventisca', 'La lluvia daña una zona; la ventisca congela a todos por unos segundos. Guárdalas para los momentos difíciles.']]},
+  {t:'Modos y premios', l:[['star', 'Estrellas', 'En Normal ganas hasta 3 estrellas según las vidas que conserves. Cada estrella da 1 punto para «Mejoras».'], ['flame', 'Heroico y Hierro', 'Heroico: 10 vidas y sin Artillería. Hierro: 1 sola vida y máximo 5 torres. Enemigos con 35 % más de vida.'], ['inf', 'Supervivencia', 'Oleadas sin fin en un mapa grande con 3 entradas. Aquí se desbloquea la Torre de hielo.'], ['gem', 'Gemas', 'Ganas gemas al ganar niveles, por estrellas y modos nuevos, y con el desafío semanal. Se usan en la Tienda.']]}
+];
+function guideTap(x, y) {
+  if (x > 30 && x < 230 && y > 480 && y < 524) { screen = 'menu'; beep(400,.06,'triangle'); return; }
+  if (inR(x, y, gTut)) { store.set('kr_tut', 0); beep(600,.1,'triangle'); startLevel(0, 0); return; }
+  if (y > 470 && !inR(x, y, gNav)) return;
+  GPAGE = (GPAGE + (x < W/2 ? GUIDE.length-1 : 1)) % GUIDE.length; beep(500,.06,'triangle');   // tocar la mitad derecha avanza y la izquierda retrocede
+}
+function drawGuide() {
+  menuBg(); const pg = GUIDE[GPAGE]; gtxt('CÓMO JUGAR', W/2, 30, 24); gtxt((GPAGE+1)+' · '+pg.t, W/2, 60, 19, '#ffe27a');
+  const body = (s, x, y, n, sz = 12.5) => { ctx.font = `600 ${sz}px system-ui, sans-serif`; ctx.textAlign = 'left'; ctx.textBaseline = 'middle'; ctx.fillStyle = '#dbe6ff'; wrap(s, n).forEach((l, i) => ctx.fillText(l, x, y+i*(sz+3.5))); };
+  if (pg.l) pg.l.forEach((r, i) => { const y = 84+i*94; gbtn({x:120, y, w:720, h:84}, 0, 14);
+    ctx.fillStyle = '#0a1238'; ctx.beginPath(); ctx.arc(166, y+42, 27, 0, 7); ctx.fill(); ctx.strokeStyle = '#f8c23a'; ctx.lineWidth = 2; ctx.stroke(); ctx.lineWidth = 2.6; icon(r[0], 166, y+42, 26, '#ffe27a');
+    gtxt(r[1], 210, y+24, 17, '#fff', 'left'); body(r[2], 210, y+47, 92, 13.5); });
+  else if (pg.k === 'towers') [...TORDER, 'ice'].forEach((id, i) => { const t = TS[id], col = i < 4 ? 0 : 1, x = 60+col*430, y = 84+(col ? i-4 : i)*94, w = 410;
+    gbtn({x, y, w, h:84}, 0, 14); const im = TWI[id+'0'], d = TWD[id+'0']; if (im && d) { const sc = .78; ctx.imageSmoothingQuality = 'high'; ctx.drawImage(im, x+46-d[2]*sc, y+76-d[1]*sc, d[0]*sc, d[1]*sc); }
+    gtxt(t.name, x+92, y+22, 16, '#fff', 'left'); gtxt(''+t.cost[0], x+w-16, y+22, 14, '#ffe27a', 'right'); ctx.lineWidth = 2; icon('coin', x+w-54, y+21.5, 15, '#ffd23f'); body(t.desc, x+92, y+44, 46); });
+  else if (pg.k === 'enemies') Object.keys(EINFO).forEach((id, i) => { const col = i % 2, x = 60+col*430, y = 82+Math.floor(i/2)*76, w = 410;
+    gbtn({x, y, w, h:68}, 0, 12); { const sp = SPR[id]; if (sp) { const k = Math.min(58/sp.im.naturalWidth, 58/sp.im.naturalHeight); ctx.imageSmoothingQuality = 'high'; ctx.drawImage(sp.im, x+42-sp.im.naturalWidth*k/2, y+63-sp.im.naturalHeight*k, sp.im.naturalWidth*k, sp.im.naturalHeight*k); } }
+    gtxt(EINFO[id][0], x+84, y+18, 15, '#fff', 'left'); body(EINFO[id][1], x+84, y+37, 52, 11.5); });
+  button(30, 480, 200, 44, '◀ Volver', '#374151');
+  gbtn(gNav, 1, 12); gtxt('Página '+(GPAGE+1)+' de '+GUIDE.length, W/2, gNav.y+22.5, 15); TAUP(gNav.x+20, gNav.y+22, 8, -1); TAUP(gNav.x+gNav.w-20, gNav.y+22, 8, 1);
+  gbtn(gTut, 2, 12); gtxt('▶ Jugar el tutorial (nivel 1)', gTut.x+gTut.w/2, gTut.y+22.5, 14);
+}
 // tutorial de la primera partida
 const TUT = [['Construye', 'Toca una parcela de piedra para construir una torre. Cada torre sirve para algo distinto.'], ['Mejora', 'Toca una torre para subirla de nivel. El botón ⏫ MÁX la sube todo lo que alcance tu oro.'], ['Tu héroe', 'Tócalo (o toca su botón) y luego toca el mapa para moverlo. Pelea y sube de nivel solo.'], ['Hechizos', 'Abajo tienes Refuerzos, Lluvia de fuego, Ventisca y la habilidad del héroe. Se recargan solos.'], ['Oleadas', 'Toca «Llamar oleada» cuando estés listo. Si la adelantas, ganas oro extra.']];
 function tutSpot(k) { if (k < 2) { const q = LEVEL.spots[0]; return [q[0]*Z, q[1]*Z, 34, 34]; } if (k === 2) return [G.hero.x*Z, G.hero.y*Z, 30, 30]; if (k === 3) return [204, H-52, 190, 44]; return [CALL.x+CALL.w/2, CALL.y+CALL.h/2, CALL.w/2+8, CALL.h/2+8]; }
@@ -2176,6 +2319,7 @@ function loop(now) {
   const dt = Math.min(.05, (now-last)/1000); last = now;
   if (screen === 'play' && G && !G.paused && G.tut == null && G.state === 'play') for (let i = 0; i < G.speed; i++) update(dt);
   else if (screen === 'play' && G) G.t += dt;
+  if (MUS.i === 6 && BSND.cur && BSND.cur !== bsWant()) bsPlay();
   draw(); requestAnimationFrame(loop);
 }
 requestAnimationFrame(loop);
