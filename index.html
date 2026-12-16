@@ -334,8 +334,8 @@ function pathPosR(p, d) {   // igual que pathPos, pero dobla las esquinas en cur
   return pathPos(p, d); }
 LV.forEach(l => l.P = l.paths.map(mkPath)); SURV.P = SURV.paths.map(mkPath);
 for (const l of [...LV, SURV]) l.PF = l.paths.map(p => mkPath([p[0], p[p.length-1]]));   // los voladores cruzan en linea recta de la entrada a la salida
-[320, 340, 360, 400, 430, 450, 470, 500, 520, 540, 560, 600].forEach((g, i) => { LV[i].gold = g; if (i < 3) LV[i].lives = 25; });   // oro inicial por nivel; los 3 primeros niveles dan 25 vidas
-SURV.gold = 700;
+[420, 440, 470, 520, 560, 590, 610, 650, 680, 700, 730, 780].forEach((g, i) => { LV[i].gold = g; if (i < 3) LV[i].lives = 25; });   // oro inicial por nivel; los 3 primeros niveles dan 25 vidas
+SURV.gold = 10000;
 function nearestPathPoint(L, x, y) {
   let best = null, bd = 1e9;
   for (const p of L.P) for (let d = 0; d <= p.len; d += 8) { const q = pathPos(p, d), dd = dist(x,y,q[0],q[1]); if (dd < bd) { bd = dd; best = q; } }
