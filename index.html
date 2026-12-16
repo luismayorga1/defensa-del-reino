@@ -336,6 +336,17 @@ LV.forEach(l => l.P = l.paths.map(mkPath)); SURV.P = SURV.paths.map(mkPath);
 for (const l of [...LV, SURV]) l.PF = l.paths.map(p => mkPath([p[0], p[p.length-1]]));   // los voladores cruzan en linea recta de la entrada a la salida
 [420, 440, 470, 520, 560, 590, 610, 650, 680, 700, 730, 780].forEach((g, i) => { LV[i].gold = g; if (i < 3) LV[i].lives = 25; });   // oro inicial por nivel; los 3 primeros niveles dan 25 vidas
 SURV.gold = 10000;
+// Supervivencia: 10 terrenos extra que aparecen al llegar a la oleada 200 (van al final de la lista para no mover los demas)
+const XWAVE = 200; SURV.x0 = SURV.spots.length;
+(() => { const pts = [], cand = [], S = SURV.spots;
+  for (const m of SURV.P) for (let d = 0; d <= m.len; d += 10) pts.push(pathPos(m, d));
+  for (let x = 50; x <= 1390; x += 10) for (let y = 130; y <= 770; y += 10) {
+    if ((x < 620 && y > 640) || (x > 900 && y > 600)) continue;   // bajo los botones
+    if (SURV.paths.some(p => dist(x, y, p[0][0], p[0][1]) < 90 || dist(x, y, p[p.length-1][0], p[p.length-1][1]) < 100)) continue;
+    const dn = Math.min(...pts.map(q => dist(x, y, q[0], q[1]))); if (dn >= 54 && dn <= 150) cand.push([x, y, dn]); }
+  cand.sort((a, b) => a[2]-b[2]);
+  for (const c of cand) { if (S.length >= SURV.x0+10) break; if (S.every(o => dist(c[0], c[1], o[0], o[1]) >= 66)) S.push([c[0], c[1]]); } })();
+const spotOn = s => !G || G.idx !== 'S' || G.wave >= XWAVE || LEVEL.spots.indexOf(s) < SURV.x0;
 function nearestPathPoint(L, x, y) {
   let best = null, bd = 1e9;
   for (const p of L.P) for (let d = 0; d <= p.len; d += 8) { const q = pathPos(p, d), dd = dist(x,y,q[0],q[1]); if (dd < bd) { bd = dd; best = q; } }
@@ -709,7 +720,7 @@ function spawnSoldier(t, i) {
 }
 
 // ---------- Construcción ----------
-function spotAt(x, y) { let b = null, bd = Math.max(30, 32/Z); for (const s of LEVEL.spots) { const d = dist(x,y,s[0],s[1]); if (d < bd) { bd = d; b = s; } } return b; }   // el toque vale igual de grande en pantalla aunque el mapa se vea alejado
+function spotAt(x, y) { let b = null, bd = Math.max(30, 32/Z); for (const s of LEVEL.spots) { if (!spotOn(s)) continue; const d = dist(x,y,s[0],s[1]); if (d < bd) { bd = d; b = s; } } return b; }   // el toque vale igual de grande en pantalla aunque el mapa se vea alejado
 function towerAt(sp) { return G.towers.find(t => t.sp === sp) || null; }
 function build(sp, type) {
   if (G.mode === 2 && G.towers.length >= 5) { G.texts.push({x:sp[0], y:sp[1]-30, s:'Máximo 5 torres (modo Hierro)', life:1.4, col:'#fca5a5'}); beep(150,.12); return false; }
@@ -936,6 +947,7 @@ function callWave() {
   if (G.idx === 'S' && G.wave > 0 && G.wave % 5 === 0 && G.wave > (G.gemW || 0)) { G.gemW = G.wave; addGems(1); G.texts.push({x:WW/2, y:WH/2-40, s:'+1 💎 por resistir '+G.wave+' oleadas', life:2, col:'#a5f3fc'}); }
   saveGame();
   G.wave++;
+  if (G.idx === 'S' && G.wave === XWAVE) { toast('¡Oleada '+XWAVE+'! Aparecieron 10 terrenos nuevos'); for (const s of LEVEL.spots.slice(SURV.x0)) G.texts.push({x:s[0], y:s[1]-26, s:'¡Nuevo!', life:4, col:'#fde68a'}); }
   { const b = 10 + 2*G.wave; G.gold += b; G.texts.push({x:(W-100)/Z, y:(H-112)/Z, s:'+'+b+' de oro · oleada '+G.wave, life:1.6, col:'#fde68a'}); }
   const gs = waveGroups(G.idx, G.wave, G.total), hs = (G.idx === 'S' ? (1 + G.wave*.07)*Math.pow(SURVK, G.wave) : 1 + lvlHard(G.idx) + G.wave*DIFF.w) * (G.mode ? 1.35 : 1);
   for (const g of gs) G.spawners.push({...g, left:g.n, tmr:g.t0, hs});
@@ -1773,7 +1785,7 @@ function draw() {
   }
   // parcelas
   const showTip = g.towers.length === 0;
-  for (const s of LEVEL.spots) {
+  for (const s of LEVEL.spots) { if (!spotOn(s)) continue;
     if (towerAt(s)) continue;
     ell(s[0]+2, s[1]+8, 28, 13, 'rgba(0,0,0,.28)'); ell(s[0], s[1]+3, 26, 14, '#5f636a'); ell(s[0], s[1], 26, 14, lin(s[0], s[1]-14, s[0], s[1]+14, '#cfd3d9', '#8a8f96'));
     ell(s[0], s[1], 18, 9, '#6f5a3f'); ell(s[0]-2, s[1]-1, 13, 6, '#8f744f');
@@ -2166,7 +2178,7 @@ function buildMini(l) {
   x.fillStyle = l.grass[0]; x.fillRect(0,0,240,135); x.scale(.25,.25); x.lineCap = 'round'; x.lineJoin = 'round';
   x.strokeStyle = l.dirt; x.lineWidth = 46;
   for (const p of l.paths) { x.beginPath(); p.forEach((q,i) => i ? x.lineTo(q[0],q[1]) : x.moveTo(q[0],q[1])); x.stroke(); }
-  x.fillStyle = '#9ca3af'; for (const s of l.spots) { x.beginPath(); x.ellipse(s[0], s[1], 24, 13, 0, 0, 7); x.fill(); }
+  x.fillStyle = '#9ca3af'; for (const s of (l === SURV ? l.spots.slice(0, SURV.x0) : l.spots)) { x.beginPath(); x.ellipse(s[0], s[1], 24, 13, 0, 0, 7); x.fill(); }
   miniCache.set(l, c); return c;
 }
 
