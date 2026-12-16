@@ -59,20 +59,31 @@ function beep(f=440, d=.08, type='square', v=.035) {
 
 // ---------- Música: melodía medieval generada por código (calma / batalla) o tono 528 Hz ----------
 const MUS = {names:['Melodía','528 Hz','Sin música','Épica','Calma','Asedio','Banda sonora'], i:0, sel:0, node:null, timer:null, freqs:[]};
-// Banda sonora: archivos musica/menu.mp3 y musica/batalla.mp3. Si falta alguno, suena la musica generada por codigo (Calma).
-const BSND = {a:{}, cur:null, fail:false};
-const bsWant = () => screen === 'play' ? 'batalla' : 'menu';
-function bsStop() { for (const n in BSND.a) try { BSND.a[n].pause(); } catch (e) {} BSND.cur = null; }
-function bsPlay() {
-  if (BSND.fail) return; const w = bsWant();
-  for (const n of ['menu', 'batalla']) { let a = BSND.a[n];
-    if (!a) { a = BSND.a[n] = new Audio(); a.loop = true; a.volume = .55; a.preload = 'auto';
-      a.addEventListener('error', () => { if (BSND.fail) return; BSND.fail = true; bsStop(); if (MUS.i === 6) { MUS.i = 4; musicStart(); } }); a.src = 'musica/'+n+'.mp3'; }
-    if (n === w) { if (a.paused) { try { const pr = a.play(); if (pr && pr.catch) pr.catch(() => {}); } catch (e) {} } } else try { a.pause(); } catch (e) {} }
-  BSND.cur = w; }
+// Banda sonora: 7 momentos, cada uno con su archivo en la carpeta musica/. Si un archivo falta, ese momento usa un tema generado por codigo.
+//   momento: [tema por codigo de respaldo, ¿se repite?]
+const BSLOT = {menu:[4,1], batalla:[0,1], batalla2:[3,1], supervivencia:[5,1], jefe:[3,1], victoria:[4,0], derrota:[4,0]};
+const BSND = {a:{}, bad:{}, cur:null};
+const bsWant = () => { if (screen !== 'play' || !G) return 'menu'; if (G.state === 'win') return 'victoria'; if (G.state === 'lose') return 'derrota';
+  if (G.enemies.some(e => !e.dead && (e.type === 'dragon' || e.type === 'colossus'))) return 'jefe';
+  return G.idx === 'S' ? 'supervivencia' : G.idx >= 8 ? 'batalla2' : 'batalla'; };
+function bsSilence() { for (const n in BSND.a) try { BSND.a[n].pause(); } catch (e) {} }
+function bsLoad() {   // prepara los 7 archivos una sola vez; anota cuales existen y cuales no
+  for (const n in BSLOT) { if (BSND.a[n]) continue; const a = BSND.a[n] = new Audio(); a.loop = !!BSLOT[n][1]; a.volume = .55; a.preload = 'auto';
+    a.addEventListener('error', () => { BSND.bad[n] = 1; if (BSND.cur === n) BSND.cur = null; });   // no existe: ese momento sigue con el tema por codigo
+    a.addEventListener('playing', () => { if (BSND.cur === n && MUS.sel === 6) { codeStop(); MUS.i = 6; } });   // el archivo ya suena: se calla el tema por codigo
+    a.src = 'musica/'+n+'.mp3'; } }
+function bsTick() {   // se llama en cada cuadro: cambia de musica cuando cambia el momento del juego
+  if (MUS.sel !== 6 || !MUS.on || document.hidden) return; const w = bsWant();
+  if (w === BSND.cur) { const a = BSND.a[w]; if (MUS.node && a && !BSND.bad[w] && !a.paused && a.readyState >= 3) { codeStop(); MUS.i = 6; } return; }   // el archivo ya suena: se calla el tema por codigo
+  BSND.cur = w; bsLoad(); for (const n in BSND.a) if (n !== w) try { BSND.a[n].pause(); } catch (e) {}
+  const a = BSND.a[w]; let live = false;
+  if (!BSND.bad[w]) { try { if (!a.loop && a.paused) a.currentTime = 0; if (a.paused) { const pr = a.play(); if (pr && pr.catch) pr.catch(() => {}); } live = !a.paused && a.readyState >= 3; } catch (e) {} }
+  if (live) { codeStop(); MUS.i = 6; }
+  else { const idx = BSLOT[w][0]; if (MUS.i !== idx || !MUS.node) { codeStop(); MUS.i = idx; musicStart(); } }   // mientras el archivo carga (o si no existe) suena el tema por codigo
+}
 const musName = () => MUS.sel === 6 ? 'Banda sonora' : MUS.names[MUS.i];
-function musicStop() {
-  bsStop();
+function musicStop() { bsSilence(); BSND.cur = null; codeStop(); }
+function codeStop() {
   const m = MUS.node; MUS.node = null; clearInterval(MUS.timer); MUS.freqs = [];
   if (!m || !AC) return;
   try { const t = AC.currentTime; m.master.gain.cancelScheduledValues(t); m.master.gain.setValueAtTime(m.master.gain.value, t); m.master.gain.linearRampToValueAtTime(0, t+1);
@@ -204,6 +215,7 @@ function siegeSched() {
   }
 }
 function musicAuto(surv) {   // Supervivencia tiene su propio tema; al salir vuelve el que estaba
+  if (MUS.sel === 6) return;   // la Banda sonora elige sola el tema de cada momento
   if (surv && MUS.i !== 2 && MUS.i !== 5 && MUS.i !== 6) { MUS.prev = MUS.i; MUS.i = 5; }
   else if (!surv && MUS.prev != null) { MUS.i = MUS.prev; MUS.prev = null; }
   else return;
@@ -234,7 +246,7 @@ function musicStart() {
   try {
     AC = AC || new (window.AudioContext || window.webkitAudioContext)();
     if (AC.state === 'suspended') AC.resume();
-    if (MUS.i === 6) { bsPlay(); return; }
+    MUS.on = true; if (MUS.sel === 6 && MUS.i === 6) { bsTick(); return; }
     if (MUS.node || MUS.i === 2) return;
     const master = AC.createGain(); master.gain.value = 0; master.gain.linearRampToValueAtTime(.8, AC.currentTime+2);
     const dly = AC.createDelay(1); dly.delayTime.value = .36; const fb = AC.createGain(); fb.gain.value = .32;
@@ -249,8 +261,8 @@ function musicStart() {
     });
   } catch (e) {}
 }
-function musicNext() { MUS.sel = (MUS.sel+1) % 7; MUS.i = MUS.sel === 6 && BSND.fail ? 4 : MUS.sel; MUS.prev = null; store.set('kr_music4', MUS.sel); musicStop(); setTimeout(musicStart, 50); }
-document.addEventListener('visibilitychange', () => { try { if (AC) document.hidden ? AC.suspend() : AC.resume(); if (document.hidden) bsStop(); else if (MUS.i === 6 && FSDONE) bsPlay(); } catch (e) {} });
+function musicNext() { MUS.sel = (MUS.sel+1) % 7; MUS.i = MUS.sel; MUS.prev = null; store.set('kr_music4', MUS.sel); musicStop(); setTimeout(musicStart, 50); }
+document.addEventListener('visibilitychange', () => { try { if (AC) document.hidden ? AC.suspend() : AC.resume(); if (document.hidden) { bsSilence(); BSND.cur = null; } } catch (e) {} });
 
 // ---------- Niveles ----------
 function autoSpots(paths, n = 14, w = 960, h = 540) {
@@ -2319,7 +2331,7 @@ function loop(now) {
   const dt = Math.min(.05, (now-last)/1000); last = now;
   if (screen === 'play' && G && !G.paused && G.tut == null && G.state === 'play') for (let i = 0; i < G.speed; i++) update(dt);
   else if (screen === 'play' && G) G.t += dt;
-  if (MUS.i === 6 && BSND.cur && BSND.cur !== bsWant()) bsPlay();
+  bsTick();
   draw(); requestAnimationFrame(loop);
 }
 requestAnimationFrame(loop);
