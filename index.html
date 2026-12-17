@@ -2294,7 +2294,7 @@ const GC = {n:0, t:0};
 function goldCode() { const now = Date.now(); GC.n = now-GC.t < 1500 ? GC.n+1 : 1; GC.t = now; if (GC.n < 5) return; GC.n = 0;
   let s = null; try { s = window.prompt('Clave secreta'); } catch (e) {} if (s == null) return;
   let k = 5381; for (const c of s.trim().toLowerCase()) k = (k*33 ^ c.charCodeAt(0)) >>> 0;
-  if (k !== 1737245314) { toast('Clave incorrecta'); return; }
+  if (k !== 193366429) { toast('Clave incorrecta'); return; }
   G.inf = !G.inf; if (!G.inf) G.gold = SURV.gold; toast(G.inf ? 'Oro infinito activado' : 'Oro infinito desactivado'); saveGame(); }
 function saveGame() { if (!G || G.state !== 'play') return; const h = G.hero;
   store.set('kr_save', {idx:G.idx, mode:G.mode, wave:G.wave, gold:G.gold, lives:G.lives, kills:G.stats.kills, gw:G.gemW || 0, inf:G.inf ? 1 : 0, hero:HERO, h:{lvl:h.lvl, xp:h.xp, maxhp:h.maxhp, dmg:h.dmg, rate:h.rate},
