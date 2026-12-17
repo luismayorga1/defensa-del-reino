@@ -955,7 +955,7 @@ function callWave() {
   warHorn();
 }
 function showCard(type) {
-  G.cards = G.cards.filter(c => c.type !== type); G.cards.push({type, until:performance.now()+6500}); if (G.cards.length > 2) G.cards.shift();
+  if (!G.cards.some(c => c.type === type)) G.cards.push({type, until:0}); if (G.cards.length > 4) G.cards.splice(1, 1);
 }
 function spawnEnemy(type, hs) {
   if (!SEEN[type]) { SEEN[type] = 1; store.set('kr_seen', SEEN); showCard(type); }
@@ -1636,14 +1636,20 @@ function drawMini(type, x, y, sc) {
   const d = ET[type], e = MINI[type] || (MINI[type] = {type, ...d, x:0, y:0, d:500, path:{len:1000}, walk:0, ph:0, flash:0, atk:0, blocker:null, face:1, hp:1, maxhp:1, icon:true});
   ctx.save(); ctx.translate(x, y + (d.fly ? 22*sc : 0)); ctx.scale(sc, sc); drawEnemy(e); ctx.restore();
 }
-function drawCards() {
-  const now = performance.now(); G.cards = G.cards.filter(c => c.until > now);
-  G.cards.forEach((c, i) => { const inf = EINFO[c.type], d = ET[c.type], w = 640, x = W/2-w/2, y = 112+i*62;
-    ctx.globalAlpha = clamp((c.until-now)/400, 0, 1); ctx.fillStyle = '#0f172aee'; rr(x, y, w, 54, 12); ctx.fill(); ctx.strokeStyle = '#facc15'; ctx.lineWidth = 2; ctx.stroke();
-    drawMini(c.type, x+36, y+30, Math.min(1.2, 15/d.r)); ctx.globalAlpha = clamp((c.until-now)/400, 0, 1);
-    txt(inf[0], x+76, y+18, 16, '#fde68a', 'left', false);
-    txt(`Vida ${d.hp} · Armadura ${Math.round(d.armor*100)}% · Res. mágica ${Math.round(d.mr*100)}%` + (d.fly ? ' · Vuela' : ''), x+w-14, y+18, 11, '#94a3b8', 'right', false);
-    txt(inf[1], x+76, y+38, 12, '#e5e7eb', 'left', false); ctx.globalAlpha = 1; });
+function drawCards() {   // enemigo nuevo: cinta pequena dentro de la barra de arriba, de a uno, sin tapar el mapa
+  const now = performance.now(), g = G; if (!g.cards.length || (g.heroNews && g.heroNews.until > now)) return;
+  const c = g.cards[0]; if (!c.until) c.until = now+6500; if (c.until <= now) { g.cards.shift(); return; }
+  const inf = EINFO[c.type], d = ET[c.type], left = c.until-now, el = 6500-left, k = Math.min(1, el/350), ease = 1-(1-k)*(1-k), al = Math.min(1, left/500);
+  const w = 270, x = 584, y = 5-(1-ease)*44, pa = ctx.globalAlpha, mw = w-48;
+  let fs = 10.5, lines; for (;;) { ctx.font = `600 ${fs}px system-ui, sans-serif`; lines = ['']; for (const wd of inf[1].split(' ')) { const t = lines[lines.length-1] ? lines[lines.length-1]+' '+wd : wd; if (ctx.measureText(t).width > mw && lines[lines.length-1]) lines.push(wd); else lines[lines.length-1] = t; } if (lines.length <= 2 || fs <= 7) break; fs -= .5; }
+  ctx.save(); ctx.beginPath(); ctx.rect(580, 0, 290, 44); ctx.clip(); ctx.globalAlpha = pa*al;
+  const cg = ctx.createLinearGradient(0, y, 0, y+34); cg.addColorStop(0, '#ffe27a'); cg.addColorStop(1, '#e08a0a'); ctx.fillStyle = cg; rr(x, y, w, 34, 17); ctx.fill();
+  const ig = ctx.createLinearGradient(0, y, 0, y+34); ig.addColorStop(0, '#1b2550'); ig.addColorStop(1, '#0c1230'); ctx.fillStyle = ig; rr(x+2, y+2, w-4, 30, 15); ctx.fill();
+  ctx.fillStyle = '#0a1238'; ctx.beginPath(); ctx.arc(x+18, y+17, 13, 0, 7); ctx.fill(); ctx.strokeStyle = '#f8c23a'; ctx.lineWidth = 1.2; ctx.stroke();
+  ctx.save(); ctx.beginPath(); ctx.arc(x+18, y+17, 12.4, 0, 7); ctx.clip(); drawMini(c.type, x+18, y+19, Math.min(.85, 9.5/d.r)); ctx.restore(); ctx.globalAlpha = pa*al;
+  ctx.textBaseline = 'middle'; ctx.textAlign = 'left'; ctx.font = '800 8.5px system-ui, sans-serif'; ctx.fillStyle = '#ffd23f'; ctx.fillText('ENEMIGO NUEVO · '+inf[0].toUpperCase(), x+37, y+(lines.length > 1 ? 8.5 : 10.5));
+  ctx.font = `600 ${fs}px system-ui, sans-serif`; ctx.fillStyle = '#fff'; if (lines.length > 1) { ctx.fillText(lines[0], x+37, y+18); ctx.fillText(lines.slice(1).join(' '), x+37, y+27); } else ctx.fillText(lines[0], x+37, y+23);
+  ctx.restore(); ctx.globalAlpha = pa;
 }
 // Heroes dibujados por piezas, con sombreado para dar volumen. Origen en el centro de la unidad, pies en y = 12, mirando a la derecha.
 function drawHero(u, fire, lg, sw) {
@@ -1896,7 +1902,6 @@ function draw() {
   ctx.restore();
   ctx.restore();
   drawMenuOverlay();
-  drawCards();
   drawHUD();
   if (showTip && !g.menu) txt('Toca una parcela de piedra para construir', W/2, H-110, 20, '#fde68a');
   if (g.state !== 'play') drawEnd();
@@ -1985,6 +1990,7 @@ function drawHUD() {
     ctx.font = '800 8.5px system-ui, sans-serif'; ctx.textAlign = 'left'; ctx.fillStyle = '#ffd23f'; ctx.fillText(hd, x+37, y+10.5);
     ctx.font = `800 ${fs}px system-ui, sans-serif`; ctx.fillStyle = '#fff'; ctx.fillText(g.heroNews.s, x+37, y+23.5);
     ctx.restore(); ctx.globalAlpha = pa; }
+  drawCards();
   // hechizos, heroe y oleada: botones tipo gema con aro dorado
   const orb = (x, y, R, c1, c2, on) => {
     ctx.fillStyle = 'rgba(0,0,20,.5)'; ctx.beginPath(); ctx.arc(x, y+3, R+2, 0, 7); ctx.fill();
