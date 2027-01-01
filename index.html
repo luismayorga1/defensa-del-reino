@@ -823,6 +823,7 @@ const SFX = {
   sell:   [0, (o, t) => { sTone(o, t, 420, 150, .16, .06, 'triangle'); [0, .06, .12].forEach(k => sTone(o, t+.08+k, 1500-k*2500, 1450-k*2500, .07, .02, 'square')); }],
   life:   [160, (o, t) => { sTone(o, t, 330, 120, .34, .1, 'sawtooth'); sTone(o, t, 82, 40, .4, .18); }],
   boss:   [0, (o, t) => { [0, .42].forEach(k => { sTone(o, t+k, 98, 92, .4, .1, 'sawtooth', .05); sTone(o, t+k, 146, 138, .4, .06, 'sawtooth', .05); }); sTone(o, t+.84, 73, 60, 1, .14, 'sawtooth', .08); }],
+  charge: [0, (o, t) => { sTone(o, t, 90, 340, 1.1, .1, 'sawtooth', .5); sNoise(o, t, .9, .04, 'bandpass', 300, 1400); }],
   no:     [120, (o, t) => { sTone(o, t, 165, 150, .1, .05, 'square'); sTone(o, t+.11, 130, 118, .14, .05, 'square'); }],
   click:  [30, (o, t, p) => { sTone(o, t, 720*p, 480*p, .045, .045, 'triangle'); }],
   star:   [0, (o, t, p) => { sTone(o, t, 880*p, 880*p, .3, .06, 'triangle'); sTone(o, t, 1760*p, 1760*p, .22, .025); sNoise(o, t, .12, .03, 'highpass', 5000, 9000); }]
@@ -869,9 +870,48 @@ function pickTarget(t, rng) {
     const v = p === 0 ? e.d : p === 1 ? -e.d : p === 2 ? e.hp : -d2; if (v > bs) { bs = v; b = e; } }
   return b; }
 
+// ---------- Jefes con nombre: anuncian su ataque un segundo antes; si los congelas o aturdes, lo pierden ----------
+const BOSS = {
+  ogre:     {n:'Grumo', t:'Grumo, el Aplastador', cd:8,   cast:1.3, R:165, max:2, off:2.6, col:'#f59e0b'},   // golpea el suelo: aturde 2 torres
+  dragon:   {n:'Ceniza', t:'Ceniza, la Dragona',  cd:7,   cast:1.3, R:210, max:1, off:4,   col:'#f97316'},   // escupe fuego a la torre mas valiosa
+  colossus: {n:'Granito', t:'Granito, el Eterno', cd:9,   cast:1.3, R:0,   max:0, off:0,   col:'#38bdf8'}    // se cubre de piedra y llama duendes a media vida
+};
+const BOSSLV = {3:'ogre', 7:'dragon', 11:'colossus'};
+function bossOf(gs) {   // que grupo de la oleada trae al jefe con nombre
+  const w = G.wave; if (G.idx !== 'S') return G.wave === G.total && BOSSLV[G.idx] || null;
+  if (w % 10 && w % 15 && w % 25) return null; for (const k of ['colossus', 'dragon', 'ogre']) if (gs.some(q => q.t === k)) return k; return null; }
+function makeBoss(e, hs) { e.boss = BOSS[e.type]; e.r *= 1.12; e.bcd = 4.5; e.cast = 0; e.hs = hs; }
+function bossTargets(e) { const b = e.boss, L = G.towers.filter(t => t.type !== 'barracks' && !(t.off > 0) && dist(t.x, t.y, e.x, e.y) <= b.R); L.sort(e.type === 'dragon' ? (a, c) => c.invested-a.invested : (a, c) => dist(a.x, a.y, e.x, e.y)-dist(c.x, c.y, e.x, e.y)); return L.slice(0, b.max); }
+function bossBreak(e) { e.cast = 0; e.tg = null; e.bcd = e.boss.cd; G.gold += 25; sfx('spec', e.x); G.texts.push({x:e.x, y:e.y-e.r*2.4, s:'¡Ataque cortado! +25', life:1.5, col:'#7dff6b'}); twinkle(e.x, e.y-e.r, 8, '#bae6fd'); }
+function bossTick(e, dt) {
+  const b = e.boss; if (e.wall > 0) e.wall -= dt;
+  if (e.type === 'colossus' && !e.called && e.hp < e.maxhp*.5) { e.called = 1; for (let i = 0; i < 4; i++) { spawnEnemy('goblin', e.hs); const q = G.enemies[G.enemies.length-1]; q.path = e.path; q.d = Math.max(0, e.d-12-i*14); const c = pathPos(q.path, q.d); q.x = c[0]; q.y = c[1]; } G.texts.push({x:e.x, y:e.y-e.r*2.4, s:'¡Duendes, a mí!', life:1.5, col:'#fecaca'}); }
+  if (e.cast > 0) { e.cast -= dt; if (e.cast <= 0) bossHit(e); return true; }
+  if ((e.bcd -= dt) <= 0) { const L = bossTargets(e); if (b.max && !L.length) { e.bcd = .6; return false; } e.tg = L; e.cast = b.cast; sfx('charge', e.x); }
+  return false; }
+function bossHit(e) {
+  const b = e.boss; e.cast = 0; e.bcd = b.cd; e.atk = .25; G.shake = Math.max(G.shake || 0, 1.8);
+  if (e.type === 'colossus') { e.wall = 3.5; sfx('clank', e.x, .5); FX({k:'ring', x:e.x, y:e.y, r0:8, r1:e.r*2, t:.5, life:.5, col:b.col}); return; }
+  for (const t of e.tg || []) if (G.towers.includes(t)) { t.off = b.off; FX({k:'blast', x:t.x, y:t.y, r:34, t:.4, col:b.col}); burst(t.x, t.y-8, 10, b.col, 150);  }
+  if (e.type === 'ogre') { FX({k:'shock', x:e.x, y:e.y+10, r0:10, r1:b.R, t:.5, col:b.col}); for (const u of G.units) if (!u.dead && dist(u.x, u.y, e.x, e.y) < 80) u.hp -= u.maxhp*(u.hero ? .12 : .3); }
+  e.tg = null; sfx(e.type === 'dragon' ? 'fire' : 'boomS', e.x, .7); }
+function drawBossFx(e) {   // aviso en el mapa: circulo que se llena y marca roja sobre las torres en peligro
+  const b = e.boss, y = e.y+e.r*.8;
+  if (e.wall > 0) { ctx.strokeStyle = b.col; ctx.lineWidth = 3; ctx.globalAlpha = .55+.3*Math.sin(G.t*9); ctx.beginPath(); ctx.ellipse(e.x, e.y-e.r*.4, e.r*1.35, e.r*1.6, 0, 0, 7); ctx.stroke(); ctx.fillStyle = b.col; ctx.globalAlpha = .16; ctx.fill(); ctx.globalAlpha = 1; }
+  if (!(e.cast > 0)) return; const k = 1-e.cast/b.cast; ctx.lineWidth = 3; ctx.strokeStyle = '#ef4444'; ctx.fillStyle = 'rgba(239,68,68,.28)';
+  ctx.beginPath(); ctx.ellipse(e.x, y, 46, 22, 0, 0, 7); ctx.stroke(); ctx.beginPath(); ctx.ellipse(e.x, y, 46*k, 22*k, 0, 0, 7); ctx.fill(); txt('!', e.x, e.y-e.r*3.1, 26, '#ff5a5a');
+  for (const t of e.tg || []) { ctx.strokeStyle = '#ef4444'; ctx.lineWidth = 3; ctx.beginPath(); ctx.ellipse(t.x, t.y+10, 40-12*k, 23-7*k, 0, 0, 7); ctx.stroke(); } }
+function drawOff(t) { ctx.globalAlpha = .4; ell(t.x, t.y+2, 25, 24, '#1f2937'); ctx.globalAlpha = 1; for (let i = 0; i < 3; i++) { const a = G.t*4+i*2.094; txt('★', t.x+Math.cos(a)*19, t.y-30+Math.sin(a)*6, 12, '#ffe27a'); } }
+function drawBossBar(g) {   // vida del jefe en la barra de arriba, en el mismo lugar de los avisos
+  const n = performance.now(); if (g.state !== 'play' || g.misT || (g.heroNews && g.heroNews.until > n) || (g.cards && g.cards.length)) return;
+  let e = null; for (const q of g.enemies) if (q.boss && !q.dead && (!e || q.maxhp > e.maxhp)) e = q; if (!e) return;
+  const r = {x:584, y:5, w:240, h:34}, k = clamp(e.hp/e.maxhp, 0, 1); gbtn(r, 0, 16); icon(e.cast > 0 ? 'burst' : 'swords', r.x+20, r.y+17, 18, e.cast > 0 ? '#ff7a7a' : '#ffe27a');
+  gtxt(e.cast > 0 ? '¡Congélalo ya!' : e.boss.t, r.x+38, r.y+12, 11, e.cast > 0 ? '#ff9a9a' : '#fff', 'left'); gtxt(Math.ceil(k*100)+' %', r.x+r.w-14, r.y+12, 10.5, '#ffe27a', 'right');
+  ctx.fillStyle = 'rgba(0,0,20,.6)'; rr(r.x+38, r.y+21, 188, 7, 3.5); ctx.fill(); if (k > 0) { ctx.fillStyle = e.wall > 0 ? '#38bdf8' : k > .5 ? '#f87171' : '#ef4444'; rr(r.x+38, r.y+21, Math.max(7, 188*k), 7, 3.5); ctx.fill(); } }
+
 // ---------- Combate ----------
 function hurt(e, dmg, kind, pierce = 0) {
-  if (e.dead) return; if (e.leak >= 6 && G.bl) dmg *= 1 + .25*bl('caza');
+  if (e.dead) return; if (e.wall > 0) dmg *= .35; if (e.leak >= 6 && G.bl) dmg *= 1 + .25*bl('caza');
   dmg *= 1 - (kind === 'magic' ? e.mr : e.armor*(e.corr > 0 ? .5 : 1)*(1-pierce)); e.hp -= dmg; e.flash = .08; dmgNum(e, dmg, kind === 'magic' ? 'magic' : 'phys');
   if (e.hp <= 0) killEnemy(e);
 }
@@ -1124,10 +1164,18 @@ function mis() { const d = today(); if (!MIS) MIS = store.get('kr_mis', null); i
   MIS = {day:d, id, p:[0,0,0]}; store.set('kr_mis', MIS); return MIS; }
 const misDone = () => { const m = mis(); return m.id.filter((q, i) => m.p[i] >= MISP[q][1]).length; };
 let QUIET = false;   // true mientras se reconstruye una partida guardada
-function misAdd(k) { if (!G || G.cheat || QUIET) return; const m = mis(); m.id.forEach((q, i) => { const M = MISP[q]; if (M[0] !== k || m.p[i] >= M[1]) return; m.p[i]++; if (m.p[i] === M[1]) { addGems(5); G.misT = {s:M[2], until:performance.now()+5000}; beep(880,.12,'triangle'); beep(1175,.18,'triangle'); store.set('kr_mis', m); } }); }
+function misAdd(k) { if (!G || G.cheat || QUIET) return; const m = mis(); m.id.forEach((q, i) => { const M = MISP[q]; if (M[0] !== k || m.p[i] >= M[1]) return; m.p[i]++; if (m.p[i] === M[1]) { addGems(5); cofAdd(); G.misT = {s:M[2], until:performance.now()+5000}; beep(880,.12,'triangle'); beep(1175,.18,'triangle'); store.set('kr_mis', m); } }); }
 const misSave = () => { if (MIS) store.set('kr_mis', MIS); };
 const dCard = i => ({x:180, y:86+i*96, w:600, h:84});
-function dailyTap(x, y) { if (x > 30 && x < 230 && y > 480 && y < 524) { screen = 'menu'; beep(400,.06,'triangle'); return; } if (inR(x, y, dCard(0))) claimDaily(); }
+function dailyTap(x, y) { if (x > 30 && x < 230 && y > 480 && y < 524) { screen = 'menu'; beep(400,.06,'triangle'); return; } if (inR(x, y, cofR)) { cofTap(); return; } if (inR(x, y, dCard(0))) claimDaily(); }
+const COFN = 10, COFG = 30, cofR = {x:250, y:478, w:680, h:48}; let COF = null;   // cofre semanal: 10 misiones de lunes a domingo
+function cofre() { const w = weekId(); if (!COF) COF = store.get('kr_cof', null); if (!COF || COF.w !== w) COF = {w, n:0, got:0}; return COF; }
+const cofReady = () => { const c = cofre(); return c.n >= COFN && !c.got; };
+function cofAdd() { const c = cofre(); c.n++; store.set('kr_cof', c); }
+function cofTap() { if (!cofReady()) { sfx('no'); return; } COF.got = 1; store.set('kr_cof', COF); addGems(COFG); sfx('spec'); toast('¡Cofre abierto! +'+COFG+' gemas'); }
+function drawCof() { const c = cofre(), r = cofR, ok = cofReady(), n = Math.min(c.n, COFN); gbtn(r, ok ? 2 : 0, 14); icon('gift', r.x+28, r.y+24, 24, c.got ? '#7dff6b' : '#ffe27a'); gtxt('Cofre semanal', r.x+54, r.y+24, 15, '#fff', 'left');
+  ctx.fillStyle = 'rgba(0,0,20,.55)'; rr(r.x+186, r.y+19, 190, 10, 5); ctx.fill(); if (n) { ctx.fillStyle = n >= COFN ? '#7dff6b' : '#ffd23f'; rr(r.x+186, r.y+19, Math.max(10, 19*n), 10, 5); ctx.fill(); }
+  gtxt(n+' de '+COFN+' misiones', r.x+388, r.y+24, 12.5, '#dbe6ff', 'left'); gtxt(c.got ? '✔ Nuevo el lunes' : ok ? 'Abrir +'+COFG+' 💎' : COFG+' 💎', r.x+r.w-18, r.y+24, 14, c.got ? '#7dff6b' : '#ffe27a', 'right'); }
 function drawDaily() {
   menuBg(); gtxt('HOY', W/2, 34, 28); ctx.font = '600 13px system-ui, sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillStyle = '#b9cdfa'; ctx.fillText('Un premio y 3 misiones nuevas cada día', W/2, 62);
   const row = (r, on, ic, col, a, b, f, tag) => { gbtn(r, on ? 1 : 0, 14); ctx.fillStyle = '#0a1238'; ctx.beginPath(); ctx.arc(r.x+46, r.y+42, 27, 0, 7); ctx.fill(); ctx.strokeStyle = col; ctx.lineWidth = 2; ctx.stroke(); icon(ic, r.x+46, r.y+42, 26, col);
@@ -1135,7 +1183,7 @@ function drawDaily() {
     if (f != null) { ctx.fillStyle = 'rgba(0,0,20,.55)'; rr(r.x+90, r.y+62, 360, 8, 4); ctx.fill(); if (f > 0) { ctx.fillStyle = on ? '#7dff6b' : '#ffd23f'; rr(r.x+90, r.y+62, Math.max(8, 360*f), 8, 4); ctx.fill(); } } };
   const db = dailyBonus(); row(dCard(0), !!db, 'gift', '#ff6b6b', 'Premio diario', db ? 'Racha de '+DAILY.streak+(DAILY.streak === 1 ? ' día' : ' días')+': empiezas cada nivel con más oro' : 'Toca aquí para recibirlo. Crece si vuelves cada día', null, db ? '✔ +'+db+' de oro' : 'Recoger');
   const m = mis(); m.id.forEach((q, i) => { const M = MISP[q], n = Math.min(m.p[i], M[1]), ok = n >= M[1]; row(dCard(i+1), ok, ok ? 'trophy' : 'star', ok ? '#7dff6b' : '#ffd23f', M[2], n+' de '+M[1], n/M[1], ok ? '✔ +5 💎' : '5 💎'); });
-  button(30, 480, 200, 44, '◀ Volver', '#374151'); }
+  drawCof(); button(30, 480, 200, 44, '◀ Volver', '#374151'); }
 function callWave() {
   if (G.wave >= G.total || G.state !== 'play') return;
   if (G.pick) return;
@@ -1147,10 +1195,10 @@ function callWave() {
   if (G.idx === 'S' && G.wave === XWAVE) { toast('¡Oleada '+XWAVE+'! Aparecieron 10 terrenos nuevos'); for (const s of LEVEL.spots.slice(SURV.x0)) G.texts.push({x:s[0], y:s[1]-26, s:'¡Nuevo!', life:4, col:'#fde68a'}); }
   { const b = 10 + 2*G.wave; G.gold += b; G.texts.push({x:(W-100)/Z, y:(H-112)/Z, s:'+'+b+' de oro · oleada '+G.wave, life:1.6, col:'#fde68a'}); }
   const gs = waveGroups(G.idx, G.wave, G.total), hs = (G.idx === 'S' ? (1 + G.wave*.07)*Math.pow(SURVK, G.wave) : (1 + lvlHard(G.idx) + G.wave*DIFF.w)*(1 + LVQ[G.idx]*G.wave*G.wave)) * [1, 1.35, 1.2][G.mode];
-  for (const g of gs) G.spawners.push({...g, left:g.n, tmr:g.t0, hs});
+  const jf = bossOf(gs); for (const g of gs) G.spawners.push({...g, left:g.n, tmr:g.t0, hs, jefe:+(g.t === jf)});
   G.timer = G.wave < G.total ? waveGap() : 0;
   { const B = {}; for (const q of gs) if (ET[q.t].leak >= 6) B[q.t] = (B[q.t] || 0)+q.n; const k = Object.keys(B); warHorn();
-    if (k.length) { sfx('boss'); if (!G.misT) G.misT = {jefe:1, h:k.length > 1 || B[k[0]] > 1 ? '¡JEFES EN CAMINO!' : '¡JEFE EN CAMINO!', s:k.map(q => EINFO[q][0]+(B[q] > 1 ? ' ×'+B[q] : '')).join(' · '), until:performance.now()+4500}; } }
+    if (k.length) { sfx('boss'); G.misT = {jefe:1, h:k.length > 1 || B[k[0]] > 1 ? '¡JEFES EN CAMINO!' : '¡JEFE EN CAMINO!', s:jf ? BOSS[jf].t : k.map(q => EINFO[q][0]+(B[q] > 1 ? ' ×'+B[q] : '')).join(' · '), until:performance.now()+4500}; } }
 }
 function showCard(type) {
   if (!G.cards.some(c => c.type === type)) G.cards.push({type, until:0}); if (G.cards.length > 4) G.cards.splice(1, 1);
@@ -1196,7 +1244,7 @@ function update(dt) {
   for (const k in g.spells) g.spells[k] = Math.max(0, g.spells[k]-dt); g.heroCd = Math.max(0, g.heroCd-dt);
   for (let i = g.sched.length-1; i >= 0; i--) { g.sched[i].t -= dt; if (g.sched[i].t <= 0) { const f = g.sched[i].fn; g.sched.splice(i,1); f(); } }
   // oleadas
-  for (const s of g.spawners) { s.tmr -= dt; if (s.left > 0 && s.tmr <= 0) { spawnEnemy(s.t, s.hs); if (s.gk) G.enemies[G.enemies.length-1].gold *= s.gk; s.left--; s.tmr = s.gap; } }
+  for (const s of g.spawners) { s.tmr -= dt; if (s.left > 0 && s.tmr <= 0) { spawnEnemy(s.t, s.hs); if (s.jefe) { s.jefe = 0; makeBoss(G.enemies[G.enemies.length-1], s.hs); } if (s.gk) G.enemies[G.enemies.length-1].gold *= s.gk; s.left--; s.tmr = s.gap; } }
   g.spawners = g.spawners.filter(s => s.left > 0);
   if (g.wave < g.total) { g.timer -= dt; if (g.timer <= 0) callWave(); }
   // enemigos
@@ -1207,7 +1255,8 @@ function update(dt) {
     if (e.pois > 0) { e.pois -= dt; e.hp -= e.poisD*dt; if ((e.dot = (e.dot || 0)+e.poisD*dt) > 0 && (e.dotT = (e.dotT || .6)-dt) <= 0) { dmgNum(e, e.dot, 'ven'); e.dot = 0; e.dotT = .6; } if (Math.random() < dt*3) FX({k:'star', x:e.x+rnd(-e.r,e.r), y:e.y-e.r, vx:0, vy:-22, t:.5, r:3, col:'#4ade80'}); }
     if (e.burn > 0) { e.burn -= dt; e.hp -= e.burnD*dt; if ((e.dob = (e.dob || 0)+e.burnD*dt) > 0 && (e.dobT = (e.dobT || .6)-dt) <= 0) { dmgNum(e, e.dob, 'fire'); e.dob = 0; e.dobT = .6; } if (Math.random() < dt*5) FX({k:'smoke', x:e.x+rnd(-e.r,e.r)*.6, y:e.y-e.r*.5, vx:rnd(-8,8), vy:-30, t:.35, r:4, col:Math.random() < .5 ? '#fb923c' : '#fde047'}); }
     if (e.hp <= 0) { killEnemy(e); continue; }
-    if (e.stun > 0) { e.stun -= dt; continue; }
+    if (e.stun > 0) { if (e.cast > 0) bossBreak(e); e.stun -= dt; continue; }
+    if (e.boss && bossTick(e, dt)) continue;
     if (e.type === 'shaman') { e.heal = (e.heal === undefined ? 3 : e.heal) - dt; if (e.heal <= 0) { e.heal = 3.5; let any = false;
       for (const o of g.enemies) if (o !== e && !o.dead && o.hp < o.maxhp && dist(o.x,o.y,e.x,e.y) < 80) { o.hp = Math.min(o.maxhp, o.hp + o.maxhp*(o.leak >= 6 ? .02 : .1)); any = true; FX({k:'star', x:o.x, y:o.y-o.r, vx:0, vy:-25, t:.6, r:4, col:'#4ade80'}); }
       if (any) FX({k:'shock', x:e.x, y:e.y+6, r0:6, r1:80, t:.5, col:'#4ade80'}); } }
@@ -1251,6 +1300,7 @@ function update(dt) {
       });
       if (t.type === 'barracks') continue;
     }
+    if (t.off > 0) { t.off -= dt; continue; }
     t.cd -= dt; if (t.kick > 0) t.kick -= dt; if (t.pulse > 0) t.pulse -= dt;
     if ((t.stN = (t.stN || 0)-dt) <= 0) { t.stN = .2; t.stC = tstat(t); } if ((t.scan = (t.scan || 0)-dt) > 0) continue; t.scan = t.cd > 0 ? Math.min(.1, t.cd) : .04;   // busca blanco solo cuando puede disparar
     const st = t.stC, rng = st.rng, tgt = pickTarget(t, rng);
@@ -2035,7 +2085,7 @@ function draw() {
   if (screen === 'ach') return drawAch();
   if (screen === 'shop') { drawShop(); return drawToast(); }
   if (screen === 'guide') return drawGuide();
-  if (screen === 'daily') return drawDaily();
+  if (screen === 'daily') { drawDaily(); return drawToast(); }
   const g = G;
   ctx.save();   // temblor muy corto y solo en golpes grandes (jefes, meteoritos, vidas perdidas); se apaga en Pausa
   if (SET.shake && g.shake > .05 && !g.paused && g.state === 'play') { const a = Math.min(3, g.shake*1.2); ctx.translate(rnd(-a, a), rnd(-a, a)); }
@@ -2067,8 +2117,8 @@ function draw() {
   drawPreview(g);
   // objetos ordenados por Y
   const objs = [];
-  for (const t of g.towers) objs.push([t.y+14, () => drawTower(t)]);
-  for (const e of g.enemies) objs.push([e.y, () => { drawEnemy(e); if (e.stun > 0) drawIce(e); }]);
+  for (const t of g.towers) objs.push([t.y+14, () => { drawTower(t); if (t.off > 0) drawOff(t); }]);
+  for (const e of g.enemies) objs.push([e.y, () => { drawEnemy(e); if (e.stun > 0) drawIce(e); if (e.boss) drawBossFx(e); }]);
   for (const u of g.units) if (!u.dead) objs.push([u.y, () => drawUnit(u)]);
   objs.sort((a,b) => a[0]-b[0]); SPZ = Z*DPR; for (const o of objs) o[1](); SPZ = 0;
   // proyectiles y efectos
@@ -2260,7 +2310,7 @@ function drawHUD() {
     ctx.font = '800 8.5px system-ui, sans-serif'; ctx.textAlign = 'left'; ctx.fillStyle = '#ffd23f'; ctx.fillText(hd, x+37, y+10.5);
     ctx.font = `800 ${fs}px system-ui, sans-serif`; ctx.fillStyle = '#fff'; ctx.fillText(g.heroNews.s, x+37, y+23.5);
     ctx.restore(); ctx.globalAlpha = pa; }
-  drawCards(); drawCombo(g);
+  drawCards(); drawBossBar(g); drawCombo(g);
   // hechizos, heroe y oleada: botones tipo gema con aro dorado
   const orb = (x, y, R, c1, c2, on) => {
     ctx.fillStyle = 'rgba(0,0,20,.5)'; ctx.beginPath(); ctx.arc(x, y+3, R+2, 0, 7); ctx.fill();
@@ -2453,7 +2503,7 @@ function drawMenuScreen() {
     else { gbtn(r, 0, 14); const q = rkOf(PXP); rkBar(r.x+18, r.y+30, r.w-36, q, 'Rango '+q.l+' · '+q.n); }
     gbtn(pageRect, 0, 12); gtxt('Mundo '+(LVPAGE+1)+' de '+Math.ceil(LV.length/8), pageRect.x+pageRect.w/2, pageRect.y+pageRect.h/2+.5, 15); TAUP(pageRect.x+20, pageRect.y+pageRect.h/2, 8, -1); TAUP(pageRect.x+pageRect.w-20, pageRect.y+pageRect.h/2, 8, 1);
     gbtn(shopRect, 1, 12); gtxt('💎 Tienda · '+GEMS, shopRect.x+shopRect.w/2, shopRect.y+shopRect.h/2+.5, 13.5, '#ffe27a');
-    gbtn(dayRect, db ? 0 : 1, 12); glabel(dayRect, db ? 'Misiones '+misDone()+'/3' : 'Premio diario', 12.5, 'gift', '#ff6b6b');
+    gbtn(dayRect, db && !cofReady() ? 0 : 1, 12); glabel(dayRect, db && cofReady() ? '¡Abre tu cofre!' : db ? 'Misiones '+misDone()+'/3' : 'Premio diario', 12.5, 'gift', '#ff6b6b');
     gbtn(achRect, 0, 12); glabel(achRect, 'Logros '+achCount()+'/'+ACH.length, 12.5, 'trophy', '#ffd23f'); }
 }
 const miniCache = new Map();
@@ -2596,7 +2646,7 @@ const GUIDE = [
   {t:'Torres', k:'towers'},
   {t:'Mejorar y vender', l:[['star', 'Sube de nivel', 'Toca una torre y toca la flecha de mejora. Cada torre tiene 3 niveles; el botón MÁX la sube todo lo que alcance tu oro.'], ['gem', 'Especialízala', 'Después del nivel 3 eliges una de dos especializaciones, que cambian cómo pelea la torre. Luego puedes reforzarla con mejoras de élite.'], ['shield', 'Cuartel', 'Sus soldados bloquean a los enemigos en el sendero. Toca el cuartel y luego un punto cercano del mapa para moverlos (verás la bandera).'], ['target', 'Prioridad y venta', 'El botón celeste elige a quién ataca la torre: primero, último, más fuerte o más cercano. Al vender recuperas el 60 % de lo gastado.']]},
   {t:'Enemigos', k:'enemies'},
-  {t:'Héroe y hechizos', l:[['crown', 'Tu héroe', 'Tócalo (o toca su botón) y luego toca el mapa para moverlo. Pelea solo, sube de nivel y revive si cae.'], ['burst', 'Habilidad del héroe', 'El botón de la derecha lanza su golpe especial. Se recarga solo.'], ['shield', 'Refuerzos', 'Toca el hechizo y luego el sendero: aparecen soldados que frenan a los enemigos. Se recarga muy rápido.'], ['meteor', 'Lluvia de fuego y Ventisca', 'La lluvia daña una zona; la ventisca congela a todos por unos segundos. Guárdalas para los momentos difíciles.']]},
+  {t:'Héroe y hechizos', l:[['crown', 'Tu héroe', 'Tócalo (o toca su botón) y luego toca el mapa para moverlo. Pelea solo, sube de nivel y revive si cae.'], ['burst', 'Habilidad del héroe', 'El botón de la derecha lanza su golpe especial. Se recarga solo.'], ['shield', 'Refuerzos', 'Toca el hechizo y luego el sendero: aparecen soldados que frenan a los enemigos. Se recarga muy rápido.'], ['meteor', 'Lluvia de fuego y Ventisca', 'La lluvia daña una zona; la ventisca congela a todos por unos segundos. Si un jefe con nombre está por atacar, congélalo y pierde el golpe.']]},
   {t:'Combinaciones secretas', k:'syn'},
   {t:'Modos y premios', l:[['star', 'Estrellas', 'En Normal ganas hasta 3 estrellas según las vidas que conserves. Cada estrella da 1 punto para «Mejoras».'], ['flame', 'Heroico y Hierro', 'Heroico: 10 vidas, sin Artillería y enemigos con 35 % más de vida. Hierro: 1 sola vida, máximo 5 torres y 20 % más de vida.'], ['inf', 'Supervivencia', 'Oleadas sin fin y Torre de hielo. Cada 10 oleadas eliges una bendición, y cada 5 llega una oleada especial.'], ['gem', 'Gemas', 'Ganas gemas al ganar niveles, por estrellas y modos nuevos, con las 3 misiones diarias y con el desafío semanal. Se usan en la Tienda.']]}
 ];
