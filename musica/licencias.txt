@@ -1,0 +1,27 @@
+MÚSICA DE «DEFENSA DEL REINO»: CANCIONES, AUTORES Y LICENCIA
+
+Las 8 canciones se bajaron de OpenGameArt.org el 2 de enero de 2027.
+Ese día, la página de cada una mostraba la licencia CC0 1.0 (dominio público):
+se pueden usar, modificar y vender dentro de un juego, sin pagar y sin
+obligación de nombrar al autor. El juego los nombra igual en Guía, página «Música».
+Texto de la licencia: https://creativecommons.org/publicdomain/zero/1.0/deed.es
+
+menu.mp3            A Legend Will Rise, de CodeManu
+                    https://opengameart.org/content/a-legend-will-rise-orchestral
+preparacion.mp3     Medieval: The Old Tower Inn, de RandomMind
+                    https://opengameart.org/content/medieval-the-old-tower-inn
+batalla.mp3         Medieval: Battle, de RandomMind
+                    https://opengameart.org/content/medieval-battle
+batalla2.mp3        Determined Pursuit, de Emma_MA
+                    https://opengameart.org/content/determined-pursuit-epic-orchestra-loop
+supervivencia.mp3   Battle Theme A, de cynicmusic (Alex Smith), en la versión continua de Ferk
+                    https://opengameart.org/content/battle-theme-a
+                    https://opengameart.org/content/cynic-battle-loop
+jefe.mp3            Boss Battle Music (Epic Boss Battle), de Juhani Junkala (SubspaceAudio)
+                    https://opengameart.org/content/boss-battle-music
+victoria.mp3        Medieval: Victory Theme, de RandomMind
+                    https://opengameart.org/content/medieval-victory-theme
+derrota.mp3         Medieval: Defeat Theme, de RandomMind
+                    https://opengameart.org/content/medieval-defeat-theme
+
+Cambios hechos para el juego: volumen parejo, silencios recortados y formato mp3.

@@ -40,11 +40,11 @@ function fit() {
 }
 addEventListener('resize', fit); fit();
 // al primer toque en un celular: pantalla completa y bloqueo en horizontal (si el navegador lo permite)
-let FSDONE = false;
+let FSDONE = false, FSN = 0;
 function goFull() { if (FSDONE) return; FSDONE = true; try { if (!matchMedia('(pointer:coarse)').matches) return; const el = document.documentElement, rq = el.requestFullscreen || el.webkitRequestFullscreen; if (!rq) return;
   const lock = () => { try { const o = window.screen.orientation; if (o && o.lock) { const q = o.lock('landscape'); if (q && q.catch) q.catch(() => {}); } } catch (e) {} };
-  const pr = rq.call(el, {navigationUI:'hide'}); if (pr && pr.then) pr.then(lock, () => {}); else lock(); } catch (e) {} }
-document.addEventListener('pointerdown', goFull, true);
+  const pr = rq.call(el, {navigationUI:'hide'}); if (pr && pr.then) pr.then(lock, () => { if (++FSN < 3) FSDONE = false; }); else lock(); } catch (e) {} }
+for (const t of ['pointerup', 'click']) document.addEventListener(t, goFull, true);   // los celulares solo lo permiten al soltar el dedo
 const vib = p => { try { if (navigator.vibrate) navigator.vibrate(p); } catch (e) {} };
 
 const dist = (ax,ay,bx,by) => Math.hypot(ax-bx, ay-by);
@@ -66,30 +66,84 @@ function beep(f=440, d=.08, type='square', v=.035) {
 
 // ---------- Música: melodía medieval generada por código (calma / batalla) o tono 528 Hz ----------
 const MUS = {names:['Melodía','528 Hz','Sin música','Épica','Calma','Asedio','Banda sonora'], i:0, sel:0, node:null, timer:null, freqs:[]};
-// Banda sonora: 7 momentos, cada uno con su archivo en la carpeta musica/. Si un archivo falta, ese momento usa un tema generado por codigo.
-//   momento: [tema por codigo de respaldo, ¿se repite?]
-const BSLOT = {menu:[4,1], batalla:[0,1], batalla2:[3,1], supervivencia:[5,1], jefe:[3,1], victoria:[4,0], derrota:[4,0]};
-const BSND = {a:{}, bad:{}, cur:null};
-const bsWant = () => { if (screen !== 'play' || !G) return 'menu'; if (G.state === 'win') return 'victoria'; if (G.state === 'lose') return 'derrota';
-  if (G.enemies.some(e => !e.dead && (e.type === 'dragon' || e.type === 'colossus'))) return 'jefe';
-  return G.idx === 'S' ? 'supervivencia' : G.idx >= 8 ? 'batalla2' : 'batalla'; };
-function bsSilence() { for (const n in BSND.a) try { BSND.a[n].pause(); } catch (e) {} }
-function bsLoad() {   // prepara los 7 archivos una sola vez; anota cuales existen y cuales no
-  for (const n in BSLOT) { if (BSND.a[n]) continue; const a = BSND.a[n] = new Audio(); a.loop = !!BSLOT[n][1]; a.volume = .55; a.muted = !SND.mus; a.preload = 'auto';
-    a.addEventListener('error', () => { BSND.bad[n] = 1; if (BSND.cur === n) BSND.cur = null; });   // no existe: ese momento sigue con el tema por codigo
-    a.addEventListener('playing', () => { if (BSND.cur === n && MUS.sel === 6) { codeStop(); MUS.i = 6; } });   // el archivo ya suena: se calla el tema por codigo
-    a.src = 'musica/'+n+'.mp3'; } }
-function bsTick() {   // se llama en cada cuadro: cambia de musica cuando cambia el momento del juego
-  if (MUS.sel !== 6 || !MUS.on || document.hidden) return; const w = bsWant();
-  if (w === BSND.cur) { const a = BSND.a[w]; if (MUS.node && a && !BSND.bad[w] && !a.paused && a.readyState >= 3) { codeStop(); MUS.i = 6; } return; }   // el archivo ya suena: se calla el tema por codigo
-  BSND.cur = w; bsLoad(); for (const n in BSND.a) if (n !== w) try { BSND.a[n].pause(); } catch (e) {}
-  const a = BSND.a[w]; let live = false;
-  if (!BSND.bad[w]) { try { if (!a.loop && a.paused) a.currentTime = 0; if (a.paused) { const pr = a.play(); if (pr && pr.catch) pr.catch(() => {}); } live = !a.paused && a.readyState >= 3; } catch (e) {} }
-  if (live) { codeStop(); MUS.i = 6; }
-  else { const idx = BSLOT[w][0]; if (MUS.i !== idx || !MUS.node) { codeStop(); MUS.i = idx; musicStart(); } }   // mientras el archivo carga (o si no existe) suena el tema por codigo
+// ---------- Banda sonora: canciones reales con licencia libre (CC0) en la carpeta musica/ ----------
+// Los archivos ya vienen suaves y parejos (-22 LUFS), porque el iPhone no deja cambiar el volumen por codigo
+// archivo: [titulo, autor, segundos antes del final en que entra la cancion siguiente]. Las de 3 s traen al final una copia de su comienzo: asi se repiten sin perder el ritmo
+const CANC = {menu:['A Legend Will Rise','CodeManu',1.5], preparacion:['The Old Tower Inn','RandomMind',1.5], batalla:['Battle','RandomMind',1], batalla2:['Determined Pursuit','Emma_MA',3],
+  supervivencia:['Battle Theme A','cynicmusic y Ferk',3], jefe:['Epic Boss Battle','Juhani Junkala',3], victoria:['Victory Theme','RandomMind',0], derrota:['Defeat Theme','RandomMind',0]};
+// momento: [tema por codigo si faltan los archivos, canciones que se turnan, ¿suena una sola vez?]
+const BSLOT = {menu:[4,['menu']], preparacion:[4,['preparacion']], batalla:[0,['batalla','supervivencia']], batalla2:[3,['batalla2','batalla']], supervivencia:[5,['supervivencia','batalla2','batalla']], jefe:[3,['jefe']], victoria:[4,['victoria'],1], derrota:[4,['derrota'],1]};
+const BSV = .8, BAN = {d:[], k:0, cur:null, n:null, t:0, last:0, bad:{}, pos:{}, i:{}, g:null, jt:-1e9, vol:true, w:null, pw:null};
+const credito = (...l) => l.map(n => '«'+CANC[n][0]+'», de '+CANC[n][1]).join(' · ')+'.';
+const bsTitulo = () => MUS.sel === 6 && MUS.i === 6 && BAN.n ? '♪ '+CANC[BAN.n][0]+' · '+CANC[BAN.n][1] : '';
+const bsPlay = a => { try { const p = a.play(); if (p && p.catch) p.catch(() => {}); } catch (e) {} };
+const bsIni = m => m === 'batalla' ? G.idx : 0;   // los niveles 1 a 8 no parten siempre con la misma cancion
+const batallaDe = () => G.idx === 'S' ? 'supervivencia' : G.idx >= 8 ? 'batalla2' : 'batalla';
+function bsWant() {   // que momento del juego es ahora
+  if (screen !== 'play' || !G) return 'menu'; if (G.state === 'win') return 'victoria'; if (G.state === 'lose') return 'derrota';
+  const n = performance.now(); if (G.enemies.some(e => !e.dead && e.leak >= 6)) BAN.jt = n;
+  return G.wave < 1 ? 'preparacion' : n-BAN.jt < 5000 ? 'jefe' : batallaDe();   // el tema del jefe sigue unos segundos despues de que cae, para no saltar de uno a otro
 }
+function bsDecks() {   // dos reproductores que se turnan: uno se apaga mientras el otro entra
+  if (BAN.d.length) return;
+  for (let j = 0; j < 2; j++) { const a = new Audio(); a.preload = 'auto'; a.v = 0; a.n = a.lista = null; a.ini = 0; a.on = false; a.muted = !SND.mus;
+    a.addEventListener('loadedmetadata', () => { if (a.n && a.ini > 0 && a.ini < a.duration-8) try { a.currentTime = a.ini; } catch (e) {} a.ini = 0; });
+    a.addEventListener('playing', () => { a.libre = 1; if (a.n) a.on = true; });
+    a.addEventListener('waiting', () => { if (!a.on) return; a.on = false; if (a === BAN.d[BAN.k]) BAN.t = performance.now(); });   // se quedo sin datos: si tarda, entra el tema por codigo
+    a.addEventListener('error', () => { if (!a.n) return; BAN.bad[a.n] = performance.now(); a.n = a.lista = null; a.on = false; if (a === BAN.d[BAN.k]) { BAN.n = null; BAN.cur = null; } });   // no existe o no hay internet: prueba otra de la lista o el tema por codigo
+    a.addEventListener('ended', () => { if (a.n && a === BAN.d[BAN.k]) bsSigue(); });
+    BAN.d.push(a); }
+  const a = new Audio(); a.volume = .5; BAN.vol = Math.abs(a.volume-.5) < .01; BAN.d.forEach(b => { b.volume = 0; }); setTimeout(() => { if (Math.abs(a.volume-.5) > .01) BAN.vol = false; }, 60);   // el iPhone no deja cambiar el volumen por codigo: ahi cambia sin fundido
+}
+function bsGesto() {   // un toque habilita los dos reproductores (el iPhone lo exige) y retoma la musica si el telefono la corto
+  if (MUS.sel !== 6 || !SND.mus) return; bsDecks();
+  for (const a of BAN.d) { if (!a.libre && !a.n) { a.src = 'data:audio/wav;base64,UklGRmQAAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YUAAAACAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgIA='; bsPlay(a); } }
+  const a = BAN.d[BAN.k]; if (BAN.n && a.n === BAN.n && a.paused && !a.ended && BAN.cur) bsPlay(a);
+}
+function bsSilence() { for (const a of BAN.d) try { a.pause(); } catch (e) {} }
+const bsLista = m => BSLOT[m][1].filter(n => !(performance.now()-BAN.bad[n] < 60000));   // una que fallo se vuelve a probar al minuto
+function bsCarga(o, n, ini) { o.n = n; o.on = false; o.ini = ini; o.v = 0; if (BAN.vol) o.volume = 0; o.src = 'musica/'+n+'.mp3'; }
+function bsPon(n, ini = 0) {   // hace entrar la cancion n en el otro reproductor
+  const v = BAN.d[BAN.k]; let o = BAN.d[BAN.k^1]; if (v.n) BAN.pos[v.n] = v.ended ? 0 : v.currentTime || 0;
+  if (!v.on && o.on && !o.paused && o.n !== n) { BAN.k ^= 1; o = v; }   // la activa aun no sonaba: se reemplaza esa y no la que todavia se oye
+  BAN.k ^= 1; BAN.n = n; BAN.t = performance.now(); if (o.n === n && !o.paused && o.on) return;   // todavia se estaba apagando: vuelve a subir
+  if (o.lista !== n || ini) bsCarga(o, n, ini); o.lista = null; bsPlay(o);
+  try { navigator.mediaSession.metadata = new MediaMetadata({title:CANC[n][0], artist:CANC[n][1], album:'Defensa del Reino'}); } catch (e) {}   // lo que muestra el telefono en sus controles de musica
+}
+function bsSigue() {   // termina una cancion: entra la siguiente de la lista
+  const m = BAN.cur, fin = BAN.n; if (!m || BSLOT[m][2]) return; const L = bsLista(m); if (!L.length) { BAN.n = null; return; }
+  BAN.i[m] = ((BAN.i[m] || 0)+1) % L.length; bsPon(L[BAN.i[m]]); BAN.pos[fin] = 0;
+}
+function bsAlista() {   // poco antes del final deja cargada y detenida la que sigue, para que entre justo a tiempo
+  const m = BAN.cur, o = BAN.d[BAN.k^1], L = bsLista(m), n = L[((BAN.i[m] || 0)+1) % L.length]; if (!n || o.lista === n || (o.n && !o.paused)) return;
+  bsCarga(o, n, 0); o.lista = n;
+}
+function bsPrepara() {   // deja cargada la cancion que probablemente sigue, de a una
+  BAN.pw = BAN.cur; if (navigator.connection && navigator.connection.saveData) return;
+  const m = BAN.cur === 'menu' ? 'preparacion' : BAN.cur === 'preparacion' ? batallaDe() : BAN.cur === 'jefe' ? 'victoria' : /^(batalla|superv)/.test(BAN.cur) ? 'jefe' : null, L = m ? bsLista(m) : [];
+  if (!L.length) return; if (!BAN.w) { BAN.w = new Audio(); BAN.w.preload = 'auto'; BAN.w.muted = true; } BAN.w.src = 'musica/'+L[(BAN.i[m] == null ? bsIni(m) : BAN.i[m]) % L.length]+'.mp3';
+}
+function bsTick() {   // se llama en cada cuadro: elige la cancion del momento y funde una con otra
+  const now = performance.now(), dt = Math.min(.1, (now-BAN.last)/1000); BAN.last = now;
+  if (MUS.sel !== 6 || !MUS.on || document.hidden) return;
+  if (!SND.mus) { if (BAN.cur) { bsSilence(); BAN.cur = null; } return; }   // en silencio no se descarga nada
+  bsDecks(); if (BAN.g !== G) { BAN.g = G; BAN.i = {}; BAN.jt = -1e9; for (const n in BAN.pos) if (n !== 'menu') BAN.pos[n] = 0; }
+  if (!BAN.n && BAN.cur && !BSLOT[BAN.cur][2] && now-BAN.t > 60000) BAN.cur = null;   // vuelve a probar al minuto
+  const w = bsWant();
+  if (w !== BAN.cur) { BAN.cur = w; BAN.t = now; const L = bsLista(w); if (BAN.i[w] == null) BAN.i[w] = bsIni(w);
+    if (L.length) { const n = L[BAN.i[w] %= L.length], c = BAN.d[BAN.k]; if (c.n === n && (!c.ended || BSLOT[w][2])) { BAN.n = n; if (c.paused && !c.ended) bsPlay(c); } else bsPon(n, BSLOT[w][2] ? 0 : BAN.pos[n] || 0); } else BAN.n = null; }
+  const a = BAN.d[BAN.k], vivo = !!BAN.n && a.n === BAN.n && a.on;
+  if (vivo) { if (MUS.node || MUS.i !== 6) { codeStop(); MUS.i = 6; }
+    const q = CANC[a.n][2], r = a.duration-a.currentTime; if (q && a.duration > q*4) { if (r <= q+.05) bsSigue(); else if (r < q+8) bsAlista(); } if (BAN.pw !== w && a.currentTime > 6) bsPrepara(); }
+  else if (!BAN.n || now-BAN.t > 4000) { const x = BSLOT[w][0]; if (MUS.i !== x || !MUS.node) { codeStop(); MUS.i = x; musicStart(); } }   // el archivo no existe o tarda mucho: suena el tema por codigo
+  for (const o of BAN.d) { const act = o === BAN.d[BAN.k]; if (!act && BAN.n && !BAN.d[BAN.k].on && now-BAN.t < 4000 && !MUS.node) continue;   // la que sale espera a que la nueva este lista
+    const obj = act && o.on && BAN.n ? BSV*(screen === 'play' && G && G.paused ? .45 : 1) : 0;
+    if (BAN.vol) { o.v += Math.max(-dt*BSV/1.1, Math.min(dt*BSV/1.1, obj-o.v)); o.volume = Math.max(0, Math.min(1, o.v)); } else o.v = obj;
+    if ((!act || !BAN.n) && !o.paused && o.v <= .001 && o.n) o.pause(); }
+}
+addEventListener('online', () => { BAN.bad = {}; BAN.cur = null; });
 const musName = () => MUS.sel === 6 ? 'Banda sonora' : MUS.names[MUS.i];
-function musicStop() { bsSilence(); BSND.cur = null; codeStop(); }
+function musicStop() { bsSilence(); BAN.cur = null; codeStop(); }
 function codeStop() {
   const m = MUS.node; MUS.node = null; clearInterval(MUS.timer); MUS.freqs = [];
   if (!m || !AC) return;
@@ -268,8 +322,8 @@ function musicStart() {
     });
   } catch (e) {}
 }
-function musicNext() { MUS.sel = (MUS.sel+1) % 7; MUS.i = MUS.sel; MUS.prev = null; store.set('kr_music4', MUS.sel); musicStop(); setTimeout(musicStart, 50); }
-document.addEventListener('visibilitychange', () => { try { if (AC) document.hidden ? AC.suspend() : AC.resume(); if (document.hidden) { bsSilence(); BSND.cur = null; } } catch (e) {} });
+function musicNext() { MUS.sel = (MUS.sel+1) % 7; MUS.i = MUS.sel; MUS.prev = null; store.set('kr_music5', MUS.sel); musicStop(); setTimeout(musicStart, 50); }
+document.addEventListener('visibilitychange', () => { try { if (AC) document.hidden ? AC.suspend() : AC.resume(); if (document.hidden) { bsSilence(); BAN.cur = null; } } catch (e) {} });
 
 // ---------- Niveles ----------
 function autoSpots(paths, n = 14, w = 960, h = 540) {
@@ -462,7 +516,7 @@ const store = {
   get(k, d) { try { const v = localStorage.getItem(k); return v ? JSON.parse(v) : d; } catch (e) { return d; } },
   set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} }
 };
-MUS.sel = store.get('kr_music4', null); if (MUS.sel == null) MUS.sel = store.get('kr_music3', null) === 2 ? 2 : 6;   // por defecto: Banda sonora (quien tenia «Sin musica» lo conserva)
+MUS.sel = store.get('kr_music5', null); if (MUS.sel == null) MUS.sel = store.get('kr_music4', store.get('kr_music3', null)) === 2 ? 2 : 6;   // por defecto: Banda sonora (quien tenia «Sin musica» lo conserva)
 MUS.sel = Math.max(0, Math.min(6, MUS.sel | 0)); MUS.i = MUS.sel;
 let stars = LV.map((_, i) => (store.get('kr_stars', []) || [])[i] || 0);
 // Árbol de mejoras permanentes: 1 punto = 1 estrella ganada (mejor resultado de cada nivel)
@@ -779,7 +833,7 @@ const SND = Object.assign({fx:1, mus:1}, store.get('kr_snd', null)), SET = Objec
 let FXG = null, MUG = null;
 function fxOut() { if (!FXG) { const c = AC.createDynamicsCompressor(); c.threshold.value = -16; c.ratio.value = 5; FXG = AC.createGain(); FXG.gain.value = SND.fx ? 1 : 0; FXG.connect(c); c.connect(AC.destination); } return FXG; }
 function musOut() { if (!MUG) { MUG = AC.createGain(); MUG.gain.value = SND.mus ? 1 : 0; MUG.connect(AC.destination); } return MUG; }
-function setSnd(fx, mus) { SND.fx = fx; SND.mus = mus; store.set('kr_snd', SND); try { if (AC) { fxOut().gain.setTargetAtTime(fx, AC.currentTime, .02); musOut().gain.setTargetAtTime(mus, AC.currentTime, .05); } for (const n in BSND.a) BSND.a[n].muted = !mus; } catch (e) {} }
+function setSnd(fx, mus) { SND.fx = fx; SND.mus = mus; store.set('kr_snd', SND); try { if (AC) { fxOut().gain.setTargetAtTime(fx, AC.currentTime, .02); musOut().gain.setTargetAtTime(mus, AC.currentTime, .05); } BAN.d.forEach(a => a.muted = !mus); } catch (e) {} }
 function muteAll() { const on = SND.fx || SND.mus ? 0 : 1; setSnd(on, on); if (on) sfx('click'); }
 // piezas: tono que se desliza (f0 a f1) y soplo de ruido filtrado (f0 a f1)
 function sTone(o, t, f0, f1, d, v, type = 'sine', at = .004) { const q = AC.createOscillator(), g = AC.createGain(); q.type = type; q.frequency.setValueAtTime(f0, t); q.frequency.exponentialRampToValueAtTime(Math.max(20, f1), t+d); g.gain.setValueAtTime(.0001, t); g.gain.linearRampToValueAtTime(v, t+at); g.gain.exponentialRampToValueAtTime(.0001, t+d); q.connect(g); g.connect(o); q.start(t); q.stop(t+d+.02); }
@@ -1553,16 +1607,17 @@ function endButtons() {
   return r.map((b, i) => ({...b, x:x0+i*(w+gap), y:370, w, h:54}));
 }
 cv.addEventListener('pointerdown', e => {
-  e.preventDefault(); musicStart();
+  e.preventDefault(); musicStart(); bsGesto();
   const r = cv.getBoundingClientRect();
   const x = (e.clientX-r.left)*W/r.width, y = (e.clientY-r.top)*H/r.height; PRESS = {x, y, s:screen, t:performance.now()}; HOVM = e.pointerType === 'mouse' ? {x, y} : null;
   onTap(x, y);
 });
+for (const t of ['pointerup', 'touchend', 'click']) document.addEventListener(t, () => { musicStart(); bsGesto(); }, true);   // los celulares solo dejan sonar al SOLTAR el dedo, no al apoyarlo
 cv.addEventListener('pointermove', e => { if (e.pointerType !== 'mouse') { HOVM = null; return; } const r = cv.getBoundingClientRect(); HOVM = {x:(e.clientX-r.left)*W/r.width, y:(e.clientY-r.top)*H/r.height}; });
 cv.addEventListener('pointerleave', () => { HOVM = null; });
 cv.addEventListener('contextmenu', e => e.preventDefault());
 addEventListener('keydown', e => {
-  musicStart();
+  musicStart(); bsGesto();
   if (e.key === 'm' || e.key === 'M') { musicNext(); return; }
   if (e.key === 's' || e.key === 'S') { muteAll(); return; }
   if (screen !== 'play' || !G) return;
@@ -2617,7 +2672,7 @@ const TICON = {archer:'bow', barracks:'swords', mage:'spark', cannon:'bomb', tes
 const SICON = {archer:{a:'target', b:'bow'}, barracks:{a:'shield', b:'swords'}, mage:{a:'swirl', b:'gem'}, cannon:{a:'burst', b:'bomb'}, tesla:{a:'bolt', b:'snow'}, poison:{a:'drop', b:'flask'}, ice:{a:'snow', b:'gem'}};
 const TRICON = {archer:'bow', barracks:'shield', mage:'spark', cannon:'bomb', hero:'crown', spells:'meteor', gold:'coin', tesla:'bolt', range:'target', speed:'fast', loot:'gem', lives:'heart', poison:'flask'};
 const MICON = ['swords', 'flame', 'chain'];
-function drawPause() { overlay(.65); txt('PAUSA', W/2, 130, 48); if (G.bl) { ctx.font = '700 13px system-ui, sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillStyle = '#ffe27a'; const a = Object.keys(G.bl).map(k => BLESS[k].n+(G.bl[k] > 1 ? ' ×'+G.bl[k] : '')); wrap('Bendiciones: '+a.join(' · '), 95).forEach((l, i) => ctx.fillText(l, W/2, 440+i*18)); } PBTN.forEach(b => button(W/2-120, b.y-26, 240, 52, b.id === 'music' ? 'Tema: ' + musName() : b.t, b.id === 'resume' ? '#16a34a' : '#374151')); PSW.forEach(([k, n], i) => { const r = pswR(i), on = pswOn(k); gbtn(r, on ? 1 : 0, 12); gtxt(n+': '+(on ? 'sí' : 'no'), r.x+r.w/2, r.y+r.h/2+.5, 14, on ? '#ffe27a' : '#9fb4e8'); }); }
+function drawPause() { overlay(.65); txt('PAUSA', W/2, 130, 48); if (bsTitulo()) gtxt(bsTitulo(), W/2, 424, 12, '#cfe0ff'); if (G.bl) { ctx.font = '700 13px system-ui, sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillStyle = '#ffe27a'; const a = Object.keys(G.bl).map(k => BLESS[k].n+(G.bl[k] > 1 ? ' ×'+G.bl[k] : '')); wrap('Bendiciones: '+a.join(' · '), 95).forEach((l, i) => ctx.fillText(l, W/2, 440+i*18)); } PBTN.forEach(b => button(W/2-120, b.y-26, 240, 52, b.id === 'music' ? 'Tema: ' + musName() : b.t, b.id === 'resume' ? '#16a34a' : '#374151')); PSW.forEach(([k, n], i) => { const r = pswR(i), on = pswOn(k); gbtn(r, on ? 1 : 0, 12); gtxt(n+': '+(on ? 'sí' : 'no'), r.x+r.w/2, r.y+r.h/2+.5, 14, on ? '#ffe27a' : '#9fb4e8'); }); }
 function drawEnd() {
   const g = G; overlay(.72);
   txt(g.state === 'win' ? '¡Victoria!' : g.idx === 'S' ? 'Fin de la supervivencia' : 'Derrota', W/2, 120, g.idx === 'S' && g.state !== 'win' ? 46 : 60, g.state === 'win' ? '#fde68a' : '#fca5a5');
@@ -2861,7 +2916,8 @@ const GUIDE = [
   {t:'Enemigos', k:'enemies'},
   {t:'Héroe y hechizos', l:[['crown', 'Tu héroe', 'Tócalo (o toca su botón) y luego toca el mapa para moverlo. Pelea solo, sube de nivel y revive si cae.'], ['burst', 'Habilidad del héroe', 'El botón de la derecha lanza su golpe especial. Se recarga solo.'], ['shield', 'Refuerzos', 'Toca el hechizo y luego el sendero: aparecen soldados que frenan a los enemigos. Se recarga muy rápido.'], ['meteor', 'Lluvia de fuego y Ventisca', 'La lluvia daña una zona; la ventisca congela a todos por unos segundos. Si un jefe con nombre está por atacar, congélalo y pierde el golpe.']]},
   {t:'Combinaciones secretas', k:'syn'},
-  {t:'Modos y premios', l:[['star', 'Estrellas', 'En Normal ganas hasta 3 estrellas según las vidas que conserves. Cada estrella da 1 punto para «Mejoras».'], ['flame', 'Heroico y Hierro', 'Heroico: 10 vidas, sin Artillería y enemigos con 35 % más de vida. Hierro: 1 sola vida, máximo 5 torres y 20 % más de vida.'], ['inf', 'Supervivencia', 'Oleadas sin fin y Torre de hielo. Cada 10 oleadas eliges una bendición, y cada 5 llega una oleada especial.'], ['gem', 'Gemas', 'Ganas gemas al ganar niveles, por estrellas y modos nuevos, con las 3 misiones diarias y con el desafío semanal. Se usan en la Tienda.']]}
+  {t:'Modos y premios', l:[['star', 'Estrellas', 'En Normal ganas hasta 3 estrellas según las vidas que conserves. Cada estrella da 1 punto para «Mejoras».'], ['flame', 'Heroico y Hierro', 'Heroico: 10 vidas, sin Artillería y enemigos con 35 % más de vida. Hierro: 1 sola vida, máximo 5 torres y 20 % más de vida.'], ['inf', 'Supervivencia', 'Oleadas sin fin y Torre de hielo. Cada 10 oleadas eliges una bendición, y cada 5 llega una oleada especial.'], ['gem', 'Gemas', 'Ganas gemas al ganar niveles, por estrellas y modos nuevos, con las 3 misiones diarias y con el desafío semanal. Se usan en la Tienda.']]},
+  {t:'Música', l:[['note', 'Menú y preparación', credito('menu', 'preparacion')], ['burst', 'Batallas', credito('batalla', 'batalla2', 'supervivencia')], ['crown', 'Jefes', credito('jefe')], ['trophy', 'Victoria y derrota', credito('victoria', 'derrota')+' Toda la música es de OpenGameArt.org, con licencia libre CC0.']]},
 ];
 function guideTap(x, y) {
   if (x > 30 && x < 230 && y > 480 && y < 524) { screen = 'menu'; beep(400,.06,'triangle'); return; }
